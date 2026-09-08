@@ -5,7 +5,9 @@ from pathlib import Path
 
 ROOT=Path(__file__).parents[1]; STATE=Path.home()/".council"/"arena"; LOGS=STATE/"logs"
 QWEN=os.environ.get("ARENA_QWEN_MODEL","mlx-community/Qwen3.8-27B-4bit")
-GEMMA=os.environ.get("ARENA_GEMMA_MODEL","goodolclint/gemma-4-31B-it-qat-q4_0-mlx")
+GEMMA=os.environ.get("ARENA_GEMMA_MODEL","mlx-community/gemma-4-31B-it-qat-OptiQ-4bit")
+QWEN_DRAFT=os.environ.get("ARENA_QWEN_DRAFT_MODEL","mlx-community/Qwen3.8-27B-MTP-4bit")
+GEMMA_DRAFT=os.environ.get("ARENA_GEMMA_DRAFT_MODEL","google/gemma-4-31B-it-qat-q4_0-unquantized-assistant")
 PORT=os.environ.get("ARENA_PORT","3460")
 
 def require_machine():
@@ -29,27 +31,32 @@ def start(command,name,env=None):
 
 def main():
     require_machine(); STATE.mkdir(parents=True,exist_ok=True); LOGS.mkdir(parents=True,exist_ok=True)
+    state_link=ROOT/".arena-state"
+    if not state_link.exists(): state_link.symlink_to(STATE,target_is_directory=True)
     token_path=STATE/"operator-token"; token=token_path.read_text().strip() if token_path.exists() else secrets.token_urlsafe(32)
     if not token_path.exists(): token_path.write_text(token+"\n"); token_path.chmod(0o600)
-    gemma_server=str(ROOT/".arena-local-gemma"/"bin"/"mlx_lm.server")
+    dev_vars=ROOT/".dev.vars"
+    dev_vars.write_text(f'HIVE_STUDIO_TOKEN="{token}"\nCOUNCIL_TRAINING_DIR="{STATE}"\nSTUDIO_DIRECT_CHAT_ENABLED="1"\n')
+    dev_vars.chmod(0o600)
+    gemma_server=str(ROOT/".arena-local-gemma"/"bin"/"optiq")
     qwen_server=str(ROOT/".arena-local-qwen"/"bin"/"mlx_vlm.server")
     gateway_python=sys.executable
-    gemma_args=["--host","127.0.0.1","--max-tokens","2400","--prompt-cache-size","2","--prompt-cache-bytes","4GB","--decode-concurrency","1","--prompt-concurrency","1","--chat-template-args",'{"enable_thinking":false}']
+    common=["--host","127.0.0.1","--max-tokens","2400"]
     processes=[]
     try:
-        processes.append(start([gemma_server,"--model",GEMMA,"--port","8100",*gemma_args],"gemma-model"))
-        processes.append(start([qwen_server,"--model",QWEN,"--host","127.0.0.1","--port","8101"],"qwen-model"))
+        processes.append(start([gemma_server,"serve","--model",GEMMA,"--drafter",GEMMA_DRAFT,"--max-concurrent","1","--max-tokens","2400","--chat-template-args",'{"enable_thinking":false}',"--port","8100","--host","127.0.0.1"],"gemma-model"))
+        processes.append(start([qwen_server,"--model",QWEN,"--draft-model",QWEN_DRAFT,"--port","8101",*common],"qwen-model"))
         print("Arena local: loading Gemma and Qwen (first run downloads resumably through the Hugging Face cache)…",flush=True)
         wait("http://127.0.0.1:8100/health",processes[0]); wait("http://127.0.0.1:8101/health",processes[1])
         processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","gemma","--model",GEMMA,"--upstream","http://127.0.0.1:8100/v1/chat/completions","--port","8000"],"gemma-gateway"))
         processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","qwen","--model",QWEN,"--upstream","http://127.0.0.1:8101/v1/chat/completions","--port","8001"],"qwen-gateway"))
         wait("http://127.0.0.1:8000/health",processes[2],1); wait("http://127.0.0.1:8001/health",processes[3],1)
-        env={**os.environ,"ARENA_PROFILE":"local","COUNCIL_TRAINING_DIR":str(STATE),"HIVE_STUDIO_TOKEN":token,"GEMMA_GATEWAY":"http://127.0.0.1:8000/v1/chat/completions","QWEN_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","GEMMA_HEALTH_URL":"http://127.0.0.1:8000/v1/models","QWEN_HEALTH_URL":"http://127.0.0.1:8001/v1/models"}
+        env={**os.environ,"ARENA_LOCAL":"1","ARENA_PROFILE":"local","STUDIO_DIRECT_CHAT_ENABLED":"1","COUNCIL_TRAINING_DIR":str(STATE),"HIVE_STUDIO_TOKEN":token,"GEMMA_GATEWAY":"http://127.0.0.1:8000/v1/chat/completions","QWEN_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","GEMMA_HEALTH_URL":"http://127.0.0.1:8000/v1/models","QWEN_HEALTH_URL":"http://127.0.0.1:8001/v1/models"}
         replica=os.environ.get("ARENA_REPLICA_DIR");
         if replica: env["ARENA_REPLICA_DIR"]=replica
         processes.append(start(["npm","run","dev","--","--hostname","127.0.0.1","--port",PORT],"web",env))
         wait(f"http://127.0.0.1:{PORT}/api/health",processes[4],2)
-        print(f"Arena → http://127.0.0.1:{PORT}\nOperator key → {token}\nLogs → {LOGS}\nPress Ctrl-C to stop all five local services.",flush=True)
+        print(f"Arena → http://127.0.0.1:{PORT}\nOperator key file → {token_path}\nLogs → {LOGS}\nPress Ctrl-C to stop all five local services.",flush=True)
         signal.pause()
     except KeyboardInterrupt: pass
     finally:
@@ -58,5 +65,6 @@ def main():
         for process in reversed(processes):
             try: process.wait(timeout=10)
             except subprocess.TimeoutExpired: process.kill()
+        dev_vars.unlink(missing_ok=True)
 
 if __name__=="__main__": main()

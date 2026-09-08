@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Loopback-only, allowlisted tool gateway for local Arena models."""
-import argparse, json, subprocess, urllib.request
+import argparse, json, subprocess, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOWED_COMMANDS = {
@@ -19,12 +19,16 @@ ALLOWED_COMMANDS = {
 }
 SHELL_TOOL = {"type":"function","function":{"name":"shell","description":"Run the one exact bounded verification command specified by the exercise.","parameters":{"type":"object","properties":{"cmd":{"type":"string"}},"required":["cmd"],"additionalProperties":False}}}
 
+def canonicalize_command(command):
+    return command.replace("\\n","\n") if isinstance(command,str) else command
+
 def upstream(url, body, model):
-    body={**body,"model":model,"stream":False,"chat_template_kwargs":{"enable_thinking":False}}
+    body={**body,"model":model,"stream":False,"enable_thinking":False,"chat_template_kwargs":{"enable_thinking":False}}
     request=urllib.request.Request(url,data=json.dumps(body).encode(),headers={"content-type":"application/json"})
     with urllib.request.urlopen(request,timeout=240) as response: return json.load(response)
 
 def make_handler(role, upstream_url, model):
+    request_lock=threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         def send_json(self,status,payload):
             encoded=json.dumps(payload).encode(); self.send_response(status); self.send_header("content-type","application/json"); self.send_header("content-length",str(len(encoded))); self.end_headers(); self.wfile.write(encoded)
@@ -33,7 +37,11 @@ def make_handler(role, upstream_url, model):
             self.send_json(404,{"error":"not found"})
         def do_POST(self):
             if self.path!="/v1/chat/completions": self.send_json(404,{"error":"not found"}); return
+            acquired=False
             try:
+                acquired=request_lock.acquire(blocking=False)
+                if not acquired:
+                    self.send_json(429,{"error":"this model already has an active request"}); return
                 size=int(self.headers.get("content-length","0"))
                 if size<2 or size>250_000: raise ValueError("request size refused")
                 body=json.loads(self.rfile.read(size)); body["tools"]=[SHELL_TOOL] if role=="qwen" else body.get("tools",[])
@@ -46,12 +54,20 @@ def make_handler(role, upstream_url, model):
                 arguments=function.get("arguments",{})
                 if isinstance(arguments,str): arguments=json.loads(arguments)
                 command=arguments.get("cmd") if isinstance(arguments,dict) else None
-                if function.get("name")!="shell" or command not in ALLOWED_COMMANDS: raise ValueError("tool call is outside the exercise allowlist")
-                completed=subprocess.run(["/bin/zsh","-lc",command],text=True,capture_output=True,timeout=10,check=False)
+                canonical=canonicalize_command(command)
+                if function.get("name")!="shell" or canonical not in ALLOWED_COMMANDS: raise ValueError("tool call is outside the exercise allowlist")
+                completed=subprocess.run(["/bin/zsh","-lc",canonical],text=True,capture_output=True,timeout=10,check=False)
                 tool_output=(completed.stdout+completed.stderr)[:20_000]
                 messages=list(body.get("messages",[]))+[message,{"role":"tool","tool_call_id":call.get("id","shell"),"name":"shell","content":tool_output}]
-                self.send_json(200,upstream(upstream_url,{**body,"messages":messages},model))
+                followup={**body,"messages":messages}
+                followup.pop("tools",None); followup.pop("tool_choice",None)
+                final=upstream(upstream_url,followup,model)
+                content=final.get("choices",[{}])[0].get("message",{}).get("content")
+                if not isinstance(content,str) or not content.strip(): raise ValueError("model returned no final artifact after the tool result")
+                self.send_json(200,final)
             except Exception as error: self.send_json(502,{"error":str(error)[:500]})
+            finally:
+                if acquired: request_lock.release()
         def log_message(self,*_args): pass
     return Handler
 

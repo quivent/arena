@@ -32,7 +32,9 @@ def chat(endpoint, messages, temperature, max_tokens):
     started = time.monotonic()
     with urllib.request.urlopen(req, timeout=120) as response:
         payload = json.load(response)
-    return payload["choices"][0]["message"].get("content", ""), round((time.monotonic()-started)*1000)
+    content=payload["choices"][0]["message"].get("content")
+    if not isinstance(content,str) or not content.strip(): raise ValueError("gateway returned no model content")
+    return content, round((time.monotonic()-started)*1000)
 
 def extract_verdict(text):
     # Decode from every object boundary instead of using a non-greedy regex:

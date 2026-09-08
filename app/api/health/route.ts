@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { access } from "node:fs/promises";
+import { studioToken, trainingRoot } from "../local-config";
 
 async function reachable(url: string) {
   try {
@@ -11,13 +12,13 @@ async function reachable(url: string) {
 }
 
 export async function GET() {
-  const stateRoot = process.env.COUNCIL_TRAINING_DIR || "/home/ubuntu/.council/training-studio";
+  const stateRoot = trainingRoot();
   const [gemma, qwen, council] = await Promise.all([
     reachable(process.env.GEMMA_HEALTH_URL || "http://127.0.0.1:8000/v1/models"),
     reachable(process.env.QWEN_HEALTH_URL || "http://127.0.0.1:8001/v1/models"),
     access(stateRoot).then(() => true).catch(() => false),
   ]);
-  const authorized = Boolean(process.env.HIVE_STUDIO_TOKEN);
+  const authorized = Boolean(await studioToken());
   const control = gemma && qwen && council && authorized;
   return NextResponse.json(
     { control, gemma, qwen, council, authorized, identity: control ? "local-origin" : "unverified-or-offline" },

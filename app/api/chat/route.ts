@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
+import { directChatEnabled, studioToken } from '../local-config';
 
 let activeRequests = 0;
 const maxConcurrentRequests = 2;
 
 export async function POST(req: NextRequest) {
-  if (process.env.STUDIO_DIRECT_CHAT_ENABLED !== "1") return new NextResponse("direct chat is disabled; use the durable training endpoint", { status: 403 });
-  const expected = process.env.HIVE_STUDIO_TOKEN;
+  if (!directChatEnabled()) return new NextResponse("direct chat is disabled; use the durable training endpoint", { status: 403 });
+  const expected = await studioToken();
   const supplied = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (!expected || !supplied) return new NextResponse('operator authorization required', { status: 401 });
   const expectedBytes = Buffer.from(expected); const suppliedBytes = Buffer.from(supplied);

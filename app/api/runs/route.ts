@@ -4,10 +4,10 @@ import path from "node:path";
 import snapshotAggregate from "../../../data/hour-report.json";
 import snapshotLatest from "../../../data/runs/latest/summary.json";
 import snapshotFeedback from "../../../data/model-feedback.json";
+import { trainingRoot } from "../local-config";
 
 export async function GET() {
-  let root =
-    process.env.COUNCIL_TRAINING_DIR || "/home/ubuntu/.council/training-studio";
+  let root = trainingRoot();
   try {
     await access(root);
   } catch {

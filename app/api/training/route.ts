@@ -4,11 +4,12 @@ import { access } from "node:fs/promises";
 import { closeSync, openSync } from "node:fs";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
+import { studioToken, trainingRoot } from "../local-config";
 
 let active: ChildProcess | null = null;
 let lastRunId: string | null = null;
 let lastExitCode: number | null = null;
-const stateRoot = process.env.COUNCIL_TRAINING_DIR || "/home/ubuntu/.council/training-studio";
+const stateRoot = trainingRoot();
 
 function sameOrigin(req: NextRequest) {
   const origin = req.headers.get("origin");
@@ -16,8 +17,8 @@ function sameOrigin(req: NextRequest) {
   try { return new URL(origin).host === req.headers.get("host"); } catch { return false; }
 }
 
-function authorized(req: NextRequest) {
-  const expected = process.env.HIVE_STUDIO_TOKEN;
+async function authorized(req: NextRequest) {
+  const expected = await studioToken();
   const supplied = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!expected || !supplied) return false;
   const left = Buffer.from(expected);
@@ -42,8 +43,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return new NextResponse("cross-origin training requests are refused", { status: 403 });
-  if (!process.env.HIVE_STUDIO_TOKEN) return new NextResponse("training control is not configured", { status: 503 });
-  if (!authorized(req)) return new NextResponse("training authorization required", { status: 401 });
+  if (!(await studioToken())) return new NextResponse("training control is not configured", { status: 503 });
+  if (!(await authorized(req))) return new NextResponse("training authorization required", { status: 401 });
   if (active) return NextResponse.json({ running: true, run_id: lastRunId }, { status: 409 });
   if (!(await preflight())) return new NextResponse("training control unavailable: gateways or Council state failed preflight", { status: 503 });
   const body = (await req.json()) as { mission?: unknown; cycles?: unknown };

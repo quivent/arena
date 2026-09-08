@@ -21,7 +21,7 @@ build: setup
 lint: setup
 	npm run lint
 
-.arena-local-gemma/bin/mlx_lm.server: local/requirements-gemma.txt
+.arena-local-gemma/bin/optiq: local/requirements-gemma.txt
 	python3 -m venv .arena-local-gemma
 	.arena-local-gemma/bin/python -m pip install --upgrade pip
 	.arena-local-gemma/bin/python -m pip install -r local/requirements-gemma.txt
@@ -31,7 +31,7 @@ lint: setup
 	.arena-local-qwen/bin/python -m pip install --upgrade pip
 	.arena-local-qwen/bin/python -m pip install -r local/requirements-qwen.txt
 
-local-setup: setup .arena-local-gemma/bin/mlx_lm.server .arena-local-qwen/bin/mlx_vlm.server
+local-setup: setup .arena-local-gemma/bin/optiq .arena-local-qwen/bin/mlx_vlm.server
 
 local: local-setup
 	python3 local/launch.py

@@ -30,15 +30,17 @@ The first launch creates a project-local Python environment and downloads the
 models through the resumable Hugging Face cache. Defaults are:
 
 - Qwen architect: `mlx-community/Qwen3.8-27B-4bit`
-- Gemma governor: `goodolclint/gemma-4-31B-it-qat-q4_0-mlx`
+- Gemma governor: `mlx-community/gemma-4-31B-it-qat-OptiQ-4bit`
+- Qwen native MTP drafter: `mlx-community/Qwen3.8-27B-MTP-4bit`
+- Gemma assistant drafter: `google/gemma-4-31B-it-qat-q4_0-unquantized-assistant`
 - Raw MLX servers: loopback ports 8100 and 8101
 - Allowlisted tool gateways: loopback ports 8000 and 8001
 - Arena web app: `http://127.0.0.1:3460`
 - Council evidence: `~/.council/arena`
 
-The two runtimes are deliberately isolated: Qwen uses MLX-VLM 0.6.8 while
-Gemma uses MLX-LM 0.31.3. Concurrent requests are limited to one per model and
-Gemma's prompt cache is capped at 4 GB to preserve unified-memory headroom.
+The two runtimes are deliberately isolated. Qwen uses MLX-VLM 0.6.8 for its
+native MTP head; Gemma uses MLX-OptiQ 0.5.6 for Google's matching assistant
+drafter. Each gateway executes one bounded training request at a time.
 Override model IDs with `ARENA_QWEN_MODEL` or `ARENA_GEMMA_MODEL`.
 Set `ARENA_REPLICA_DIR` to a directory on a genuinely separate mounted volume;
 same-device copies are recorded but do not qualify a run as durable.
