@@ -259,8 +259,12 @@ export default function Home() {
             <label>OPERATOR ACCESS KEY</label>
             <input
               className="access-key"
-              type="password"
+              type="text"
+              inputMode="text"
               autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-form-type="other"
               value={accessKey}
               onChange={(e) => setAccessKey(e.target.value)}
               placeholder="kept in browser memory only"

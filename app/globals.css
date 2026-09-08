@@ -156,6 +156,7 @@ textarea {
   padding: 12px;
   font: 13px monospace;
   margin-bottom: 25px;
+  -webkit-text-security: disc;
 }
 input[type="range"] {
   width: 100%;
