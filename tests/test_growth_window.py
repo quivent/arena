@@ -46,6 +46,12 @@ class GrowthWindowTests(unittest.TestCase):
         self.assertTrue(RUNNER.verify_artifact(3, exact)["passed"])
         self.assertFalse(RUNNER.verify_artifact(3, exact.replace("deactivating", "active"))["passed"])
 
+    def test_local_artifact_profile_uses_mac_safe_evidence(self):
+        service = "arena.local"
+        digest = RUNNER.hashlib.sha256((service + "\n").encode()).hexdigest()
+        self.assertTrue(RUNNER.verify_artifact(0, f"{service}\n{digest}", "local")["passed"])
+        self.assertFalse(RUNNER.verify_artifact(0, "hive-evolution-studio.service", "local")["passed"])
+
     def test_process_lock_refuses_a_second_training_run(self):
         with tempfile.TemporaryDirectory() as raw_root:
             first = RUNNER.acquire_run_lock(Path(raw_root))

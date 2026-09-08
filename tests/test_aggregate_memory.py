@@ -21,12 +21,17 @@ class AggregateMemoryTests(unittest.TestCase):
             rejected = {**base, "cycle": 2, "verdict": {"measured_score": 84, "lesson": "Plausible but weak.", "metric_evidence": "Artifact omitted."}}
             (run / "cycle-01.json").write_text(json.dumps(accepted))
             (run / "cycle-02.json").write_text(json.dumps(rejected))
+            candidate = {"candidate_id": "candidate-1", "lesson": "Literal evidence wins."}
+            promoted = {**candidate, "run_id": "test-run", "cycle": 1, "score": 95, "evidence": "Digest matched.", "artifact_sha256": "abc"}
+            (root / "memory-candidates.jsonl").write_text(json.dumps(candidate) + "\n" + json.dumps({"candidate_id": "candidate-2"}) + "\n")
+            (root / "promoted-lessons.jsonl").write_text(json.dumps(promoted) + "\n")
             env = {**os.environ, "COUNCIL_TRAINING_DIR": str(root)}
             subprocess.run(["python3", str(SCRIPT)], check=True, env=env, capture_output=True, text=True)
             report = json.loads((root / "hour-report.json").read_text())
-            self.assertEqual(report["schema"], "council.hive-training-hour-report/v2")
+            self.assertEqual(report["schema"], "council.arena-hour-report/v3")
             self.assertEqual(report["unique_evidence_backed_lessons"], 1)
-            self.assertEqual(report["rejected_memory_candidates"], 1)
+            self.assertEqual(report["unpromoted_memory_candidates"], 1)
+            self.assertEqual(report["durable_runs"], 0)
 
 
 if __name__ == "__main__":

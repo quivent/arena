@@ -17,6 +17,36 @@ dependencies and starts Arena at `http://127.0.0.1:3460`. Use
 `make PORT=4567` for another port; `make test`, `make build`, and `make lint`
 run the corresponding checks.
 
+## Local Arena — 128 GB Apple silicon
+
+On an M-series Mac with at least 96 GB unified memory, one command starts the
+complete private stack:
+
+```sh
+make local
+```
+
+The first launch creates a project-local Python environment and downloads the
+models through the resumable Hugging Face cache. Defaults are:
+
+- Qwen architect: `mlx-community/Qwen3.8-27B-4bit`
+- Gemma governor: `goodolclint/gemma-4-31B-it-qat-q4_0-mlx`
+- Raw MLX servers: loopback ports 8100 and 8101
+- Allowlisted tool gateways: loopback ports 8000 and 8001
+- Arena web app: `http://127.0.0.1:3460`
+- Council evidence: `~/.council/arena`
+
+The two runtimes are deliberately isolated: Qwen uses MLX-VLM 0.6.8 while
+Gemma uses MLX-LM 0.31.3. Concurrent requests are limited to one per model and
+Gemma's prompt cache is capped at 4 GB to preserve unified-memory headroom.
+Override model IDs with `ARENA_QWEN_MODEL` or `ARENA_GEMMA_MODEL`.
+Set `ARENA_REPLICA_DIR` to a directory on a genuinely separate mounted volume;
+same-device copies are recorded but do not qualify a run as durable.
+
+The local gateway never exposes a port beyond `127.0.0.1` and executes only the
+six exact verification commands defined by the local curriculum. All other
+model-proposed shell calls are refused.
+
 ## Local verification
 
 ```sh

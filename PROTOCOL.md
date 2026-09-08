@@ -25,9 +25,10 @@ Each cycle has one state transition:
    justified mutation.
 6. **Score** — correctness, transfer, self-repair, and evidence quality must
    each be numeric and within 0–100. Missing or malformed dimensions force zero.
-7. **Memory** — promotion requires deterministic verification, a measured score
-   of at least 90, a non-empty lesson, and explicit metric evidence. Rejected
-   candidates remain in the cycle record but never enter promoted memory.
+7. **Memory** — an eligible lesson is provisional. Promotion requires a later,
+   distinct scenario to pass deterministic verification with a measured score
+   of at least 90. Rejected and provisional candidates remain auditable but do
+   not enter promoted memory.
 8. **Mutate** — only the smallest repair supported by the preceding evidence is
    carried into the next distinct scenario.
 
@@ -61,11 +62,15 @@ The canonical root is `~/.council/training-studio`:
   dimensions, latency, score delta, and memory decision;
 - `runs/<run-id>/summary.json` — trajectory and convergence result;
 - `promoted-lessons.jsonl` — admitted evidence-backed memory only;
+- `memory-candidates.jsonl` — provisional lessons awaiting transfer evidence;
 - `hour-report.json` — aggregate metrics using protocol schema v2;
 - `studio-runner.log` — durable process output and failures.
 
 The Studio dashboard may serve a labeled historical snapshot when Council is
 unavailable, but snapshot mode disables control and cannot claim live health.
+Each run records a content-hash manifest and replication receipt. A same-disk
+copy is not independent and cannot set `durable: true`; without a verified
+second device or mounted object-store volume, the run remains explicitly local.
 
 ## Access and resource policy
 

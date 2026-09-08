@@ -2,7 +2,7 @@
 
 PORT ?= 3460
 
-.PHONY: start setup test build lint
+.PHONY: start setup test build lint local local-setup
 
 node_modules/.package-lock.json: package.json package-lock.json
 	npm ci
@@ -20,3 +20,18 @@ build: setup
 
 lint: setup
 	npm run lint
+
+.arena-local-gemma/bin/mlx_lm.server: local/requirements-gemma.txt
+	python3 -m venv .arena-local-gemma
+	.arena-local-gemma/bin/python -m pip install --upgrade pip
+	.arena-local-gemma/bin/python -m pip install -r local/requirements-gemma.txt
+
+.arena-local-qwen/bin/mlx_vlm.server: local/requirements-qwen.txt
+	python3 -m venv .arena-local-qwen
+	.arena-local-qwen/bin/python -m pip install --upgrade pip
+	.arena-local-qwen/bin/python -m pip install -r local/requirements-qwen.txt
+
+local-setup: setup .arena-local-gemma/bin/mlx_lm.server .arena-local-qwen/bin/mlx_vlm.server
+
+local: local-setup
+	python3 local/launch.py

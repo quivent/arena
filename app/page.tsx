@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 type Tab = "launch" | "evidence" | "feedback" | "system";
-type CycleRecord = { cycle: number; scenario: string; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; reason: string } | null; artifact_sha256?: string };
+type CycleRecord = { cycle: number; scenario: string; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
   run_id: string;
   cycles: number;
@@ -26,6 +26,8 @@ type Aggregate = {
   stable_growth_runs: string[];
   unique_evidence_backed_lessons: number;
   rejected_memory_candidates?: number;
+  unpromoted_memory_candidates?: number;
+  durable_runs?: number;
 };
 type Feedback = {
   source: string;
@@ -324,7 +326,7 @@ export default function Home() {
                       <pre>{record.artifact}</pre>
                     </section>
                     <section className="turn gemma">
-                      <div className="turnmeta"><span>Cycle {record.cycle} · Governor verdict</span><b>{record.verdict.measured_score ?? 0}/100 · verifier {record.verification?.passed ? "pass" : "fail"} · memory {record.memory?.promoted ? "promoted" : "rejected"}</b></div>
+                      <div className="turnmeta"><span>Cycle {record.cycle} · Governor verdict</span><b>{record.verdict.measured_score ?? 0}/100 · verifier {record.verification?.passed ? "pass" : "fail"} · memory {record.memory?.status ?? (record.memory?.promoted ? "promoted" : "rejected")}{record.memory?.validated_prior?.length ? ` · validated ${record.memory.validated_prior.length}` : ""}</b></div>
                       <pre>{record.critique}</pre>
                     </section>
                   </div>
@@ -341,7 +343,7 @@ export default function Home() {
             <Stat label="Measured cycles" value={evidence.aggregate?.cycles} />
             <Stat label="Mean score" value={evidence.aggregate?.score_mean} />
             <Stat
-              label={evidence.aggregate?.schema?.endsWith("/v2") ? "Promoted lessons" : "Legacy lesson candidates"}
+              label={evidence.aggregate?.schema?.endsWith("/v3") || evidence.aggregate?.schema?.endsWith("/v2") ? "Promoted lessons" : "Legacy lesson candidates"}
               value={evidence.aggregate?.unique_evidence_backed_lessons}
             />
             <Stat
