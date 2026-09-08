@@ -1,0 +1,16 @@
+{
+  "schema": "council.hive-training-hour-report/v1",
+  "generated_at": "2026-09-08T21:55:23.102533+00:00",
+  "runs": 11,
+  "cycles": 60,
+  "scored_cycles": 60,
+  "score_min": 0,
+  "score_max": 100,
+  "score_mean": 90.28,
+  "zero_score_cycles": 3,
+  "high_quality_cycles": 48,
+  "runtime_failures": 2,
+  "stable_growth_runs": ["tool-use-autonomy-20260908T214945Z"],
+  "median_cycle_latency_ms": 12143,
+  "unique_evidence_backed_lessons": 59
+}

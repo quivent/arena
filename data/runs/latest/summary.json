@@ -1,0 +1,12 @@
+{
+  "schema": "council.hive-training-run/v1",
+  "run_id": "tool-use-autonomy-20260908T215333Z",
+  "completed_at": "2026-09-08T21:54:34.915087+00:00",
+  "cycles": 6,
+  "scores": [98, 94, 98, 100, 95, 95],
+  "net_delta": -3,
+  "failures": 0,
+  "growth_window": false,
+  "robust_tail": true,
+  "status": "incomplete_or_unstable"
+}

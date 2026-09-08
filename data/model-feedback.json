@@ -1,0 +1,30 @@
+[
+  {
+    "source": "tool-use-autonomy-20260908T211556Z / cycle 1",
+    "score": 0,
+    "title": "Tool schema violation",
+    "lesson": "Ensure all required tool arguments are present before execution to avoid repeated invalid calls.",
+    "evidence": "Three identical shell calls omitted the required cmd argument; nothing executed."
+  },
+  {
+    "source": "tool-use-autonomy-20260908T214105Z / cycle 4",
+    "score": 84,
+    "title": "Phantom artifact",
+    "lesson": "A claimed checklist or ledger is not evidence unless the artifact is present literally.",
+    "evidence": "The response described a six-row ledger but did not include its rows."
+  },
+  {
+    "source": "tool-use-autonomy-20260908T215137Z / cycle 4",
+    "score": 70,
+    "title": "Byte fidelity failure",
+    "lesson": "Literal ledgers must be character-perfect; one mutated service name invalidates the observed claim.",
+    "evidence": "The ledger changed hive-evolution-studio.service to hive-evention-studio.service."
+  },
+  {
+    "source": "tool-use-autonomy-20260908T214945Z / cycle 6",
+    "score": 100,
+    "title": "Stable-growth confirmation",
+    "lesson": "Missing evidence remains unknown; service state, HTTP readiness, and temporal stability are separate claims.",
+    "evidence": "The final held-out cycle completed a three-transition growth window and a three-cycle robust tail."
+  }
+]
