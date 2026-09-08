@@ -4,6 +4,17 @@ Evidence-governed Gemma/Qwen training studio. Qwen executes bounded exercises,
 Gemma critiques and scores them, and only evidence-backed lessons are preserved
 under `~/.council/training-studio`.
 
+## Start locally
+
+From any directory:
+
+```sh
+~/zhc/projects/arena/arena
+```
+
+Then open `http://127.0.0.1:3460`. To choose another port, prefix the command
+with `ARENA_PORT=4567`.
+
 ## Local verification
 
 ```sh

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_dir="$(cd "$(dirname "$0")" && pwd)"
+port="${ARENA_PORT:-3460}"
+
+if [[ ! -d "$project_dir/node_modules" ]]; then
+  echo "Arena dependencies are missing. Run npm ci through the workspace's resumable dependency workflow." >&2
+  exit 66
+fi
+
+echo "Arena → http://127.0.0.1:$port"
+cd "$project_dir"
+exec npm run dev -- --hostname 127.0.0.1 --port "$port"
