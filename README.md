@@ -9,11 +9,13 @@ under `~/.council/training-studio`.
 From any directory:
 
 ```sh
-~/zhc/projects/arena/arena
+make -C ~/arena
 ```
 
-Then open `http://127.0.0.1:3460`. To choose another port, prefix the command
-with `ARENA_PORT=4567`.
+Or, from the repository itself, simply run `make`. It installs missing npm
+dependencies and starts Arena at `http://127.0.0.1:3460`. Use
+`make PORT=4567` for another port; `make test`, `make build`, and `make lint`
+run the corresponding checks.
 
 ## Local verification
 
