@@ -24,7 +24,7 @@ def chat(role,prompt,agentic=False):
     payload={"model":"governor","messages":[{"role":"system","content":SYSTEM},{"role":"user","content":prompt}],"temperature":0.35 if role=="qwen" else 0,"max_tokens":2200,"stream":False,"arena_agentic":agentic}
     req=urllib.request.Request(endpoint,data=json.dumps(payload).encode(),headers={"content-type":"application/json"})
     started=time.monotonic()
-    with urllib.request.urlopen(req,timeout=150) as response:data=json.load(response)
+    with urllib.request.urlopen(req,timeout=360) as response:data=json.load(response)
     text=data["choices"][0]["message"].get("content")
     if not isinstance(text,str) or not text.strip():raise ValueError("model returned no content")
     return text[:12000],round((time.monotonic()-started)*1000)

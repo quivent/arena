@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ model: 'governor', messages: body.messages, temperature: lane === 'qwen' ? 0.35 : 0, max_tokens: 2400, stream: false }),
-        signal: AbortSignal.timeout(125_000),
+        signal: AbortSignal.timeout(360_000),
       });
     } catch (error) {
       const timedOut = error instanceof Error && error.name === 'TimeoutError';

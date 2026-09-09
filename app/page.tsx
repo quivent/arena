@@ -66,10 +66,10 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
-const navLabel: Record<Tab, string> = { projects: "Projects", discourse:"Discourse", hive: "Hive", battle: "Battle", gemma: "Gemma", qwen: "Qwen", research: "Research", proof: "Proof", system: "System" };
+const navLabel: Record<Tab, string> = { projects: "Projects", discourse:"Debate", hive: "Hive", battle: "Training", gemma: "Gemma", qwen: "Qwen", research: "Research", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
   projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
-  discourse: { index:"02", kicker:"HIVE DISCOURSE", title:"Cultivate the questions.", accent:"Let the Hive form the conversation.", description:"Tune cadence, intellectual range, model composition, and formation—then watch a durable queue become discourse." },
+  discourse: { index:"02", kicker:"HIVE DEBATE", title:"Choose the question.", accent:"Watch the models debate it live.", description:"Select a queued topic, start that exact debate, and follow every Gemma and Qwen turn in the stage." },
   hive: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
   battle: { index: "04", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
   gemma: { index: "05", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
@@ -88,6 +88,7 @@ export default function Home() {
   const [accessDraft,setAccessDraft]=useState("");
   const [accessState,setAccessState]=useState<"checking"|"locked"|"authorized">("checking");
   const [accessError,setAccessError]=useState(false);
+  const [studioReady,setStudioReady]=useState(false);
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("ready");
   const [evidence, setEvidence] = useState<Evidence>({
@@ -112,19 +113,19 @@ export default function Home() {
   useEffect(() => {
     const remembered=sessionStorage.getItem("arena.operator-key");
     if(!remembered){setAccessState("locked");return;}
-    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json();}).then((data)=>{if(data.authorized===true){setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
+    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json();}).then((data)=>{if(data.authorized===true){const rememberedTab=sessionStorage.getItem("arena.active-tab") as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
   },[]);
 
   useEffect(() => {
     if(accessState!=="authorized")return;
     let alive = true;
-    const load = () => {
-      fetch("/api/runs")
+    const load = async (initial=false) => {
+      const results=await Promise.allSettled([fetch("/api/runs")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (alive && data) setEvidence(data);
         })
-        .catch(() => {});
+        .catch((error) => {if(initial)throw error;}),
       fetch("/api/health")
         .then((r) => r.json())
         .then((data) => {
@@ -132,7 +133,8 @@ export default function Home() {
         })
         .catch(() => {
           if (alive) setHealth(null);
-        });
+          if(initial)throw new Error("health unavailable");
+        }),
       fetch("/api/training")
         .then((r) => r.json())
         .then((data) => {
@@ -141,22 +143,27 @@ export default function Home() {
             setStatus("training");
           }
         })
-        .catch(() => {});
-      fetch("/api/projects").then((r) => r.json()).then((data) => { if (alive && Array.isArray(data.projects)) { setProjects(data.projects); setSelectedProject((current) => current || data.projects[0]?.id || ""); } }).catch(() => {});
-      fetch("/api/discourse").then((r)=>r.json()).then((data)=>{if(alive&&data.config&&Array.isArray(data.queue)){setDiscourseConfig(data.config);setDiscourseQueue(data.queue);setSelectedTopic((current)=>current||data.queue.find((x:DiscourseTopic)=>x.status==="running")?.id||data.queue[0]?.id||"");}}).catch(()=>{});
+        .catch((error) => {if(initial)throw error;}),
+      fetch("/api/projects").then((r) => {if(!r.ok)throw new Error("projects unavailable");return r.json();}).then((data) => { if (alive && Array.isArray(data.projects)) { setProjects(data.projects); setSelectedProject((current) => current || data.projects[0]?.id || ""); } }).catch((error) => {if(initial)throw error;}),
+      fetch("/api/discourse").then((r)=>{if(!r.ok)throw new Error("debate unavailable");return r.json();}).then((data)=>{if(alive&&data.config&&Array.isArray(data.queue)){setDiscourseConfig(data.config);setDiscourseQueue(data.queue);setSelectedTopic((current)=>{const remembered=sessionStorage.getItem("arena.selected-topic");return current||(remembered&&data.queue.some((x:DiscourseTopic)=>x.id===remembered)?remembered:"")||data.queue.find((x:DiscourseTopic)=>x.status==="running")?.id||data.queue[0]?.id||"";});}}).catch((error)=>{if(initial)throw error;})]);
+      if(initial&&alive){if(results.every((result)=>result.status==="fulfilled"))setStudioReady(true);else setTimeout(()=>{if(alive)void load(true);},1000);}
     };
-    load();
-    const timer = setInterval(load, 5000);
+    void load(true);
+    const timer = setInterval(()=>{void load();}, 5000);
     return () => {
       alive = false;
       clearInterval(timer);
     };
   }, [accessState]);
 
+  useEffect(()=>{if(accessState==="authorized")sessionStorage.setItem("arena.active-tab",tab);},[accessState,tab]);
+  useEffect(()=>{if(selectedTopic)sessionStorage.setItem("arena.selected-topic",selectedTopic);},[selectedTopic]);
+
   async function enterArena(event:FormEvent){event.preventDefault();if(!accessDraft)return;setAccessError(false);try{const response=await fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${accessDraft}`}});const data=await response.json();if(!response.ok||data.authorized!==true)throw new Error();sessionStorage.setItem("arena.operator-key",accessDraft);setAccessKey(accessDraft);setAccessDraft("");setAccessState("authorized");}catch{sessionStorage.removeItem("arena.operator-key");setAccessError(true);setAccessState("locked");}}
 
   const scores = evidence.latest?.scores || [];
   const controlAvailable = evidence.snapshot === false && health?.control === true && Boolean(accessKey);
+  const selectedDiscourse=discourseQueue.find((topic)=>topic.id===selectedTopic)||null;
 
   async function start() {
     if (running || !mission.trim()) return;
@@ -252,6 +259,7 @@ export default function Home() {
 
   if(accessState==="checking")return <main className="access-check" aria-label="Restoring Arena session"/>;
   if(accessState==="locked")return <main className="access-page"><div className="access-mark">H</div><form onSubmit={enterArena}><p className="eyebrow">ARENA / PRIVATE STUDIO</p><h1>Enter.</h1><input autoFocus type="password" aria-label="Arena access key" value={accessDraft} onChange={(e)=>setAccessDraft(e.target.value)} autoComplete="off" data-lpignore="true" placeholder=""/>{accessError&&<p>Access not recognized.</p>}</form><span>PRESS RETURN</span></main>;
+  if(!studioReady)return <main className="access-check" aria-label="Loading Arena workspace"/>;
 
   return (
     <main>
@@ -316,7 +324,10 @@ export default function Home() {
             <div className="queue-actions"><div><p className="eyebrow">TOPIC QUEUE</p><h3>{discourseQueue.filter(x=>x.status==="queued").length} waiting · {discourseQueue.filter(x=>x.status==="completed").length} complete</h3><small>{discourseConfig.frequency==="manual"?"Manual cadence":discourseConfig.next_due?`Next due ${new Date(discourseConfig.next_due).toLocaleString()}`:"Scheduler will establish the next cadence"}</small></div><div><button className="primary" onClick={()=>discourse("generate")} disabled={!controlAvailable||discourseConfig.paused}>GENERATE TOPICS</button><button onClick={()=>discourse("run-next")} disabled={!controlAvailable||discourseConfig.paused||!discourseQueue.some(x=>x.status==="queued")}>RUN OLDEST</button></div></div>
             {!controlAvailable&&<button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
             <p className="project-state">{discourseStatus}</p>
-            <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Ask the Hive to generate discourse, tool studies, protocols, and evidence-backed advancements.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><article className={selectedTopic===topic.id?"selected":""} onClick={()=>setSelectedTopic(topic.id)} key={topic.id}><div><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b className={topic.status==="running"?"live":""}>{topic.status}</b></div><h3>{topic.title}</h3><p>{topic.question}</p>{selectedTopic===topic.id&&<div className="topic-detail"><small>{topic.why}</small>{topic.configuration&&<div className="topic-formation">{topic.configuration.models} · {topic.configuration.formation} · {topic.configuration.depth} · {topic.configuration.agentic}</div>}{topic.status==="queued"&&<button className="primary start-topic" onClick={(event)=>{event.stopPropagation();void discourse("run-topic");}}>START THIS DISCOURSE</button>}{topic.status==="running"&&<div className="live-action"><i/>LIVE · {topic.current_role?`${topic.current_role.toUpperCase()} IS WORKING ON TURN ${topic.current_step}`:`${topic.steps||0} TURNS COMPLETE`}</div>}{topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}{topic.final_artifact&&<details open><summary>FINAL SYNTHESIS</summary><ReadableArtifact content={topic.final_artifact}/></details>}</div>}</article>)}</div>
+            <div className="discourse-workbench">
+              <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Generate the first set of topics.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><button className={selectedTopic===topic.id?"selected":""} onClick={()=>setSelectedTopic(topic.id)} key={topic.id}><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b>{topic.title}</b><small className={topic.status==="running"?"live":""}>{topic.status}</small></button>)}</div>
+              <article className="discourse-stage">{!selectedDiscourse?<div className="empty"><h3>Select a topic to watch.</h3><p>The debate and every live model turn will appear here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedDiscourse.status==="running"?"LIVE DEBATE":"DEBATE STAGE"}</p><h3>{selectedDiscourse.title}</h3></div><b>{selectedDiscourse.status}</b></div><p className="stage-question">{selectedDiscourse.question}</p><p className="stage-why">{selectedDiscourse.why}</p>{selectedDiscourse.configuration&&<div className="topic-formation">{selectedDiscourse.configuration.models} · {selectedDiscourse.configuration.formation} · {selectedDiscourse.configuration.depth} · {selectedDiscourse.configuration.agentic}</div>}{selectedDiscourse.status==="queued"&&<button className="primary start-topic" onClick={()=>void discourse("run-topic")}>START THIS DEBATE</button>}{selectedDiscourse.status==="running"&&<div className="live-action"><i/>LIVE · {selectedDiscourse.current_role?`${selectedDiscourse.current_role.toUpperCase()} IS WORKING ON TURN ${selectedDiscourse.current_step}`:`${selectedDiscourse.steps||0} TURNS COMPLETE`}</div>}<div className="stage-turns">{selectedDiscourse.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedDiscourse.final_artifact&&<details open><summary>FINAL SYNTHESIS</summary><ReadableArtifact content={selectedDiscourse.final_artifact}/></details>}</>}</article>
+            </div>
           </div>
         </section>
       )}

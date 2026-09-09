@@ -52,9 +52,9 @@ def make_handler(role, upstream_url, model, director_token=""):
             if self.path!="/v1/chat/completions": self.send_json(404,{"error":"not found"}); return
             acquired=False
             try:
-                acquired=request_lock.acquire(blocking=False)
+                acquired=request_lock.acquire(timeout=90)
                 if not acquired:
-                    self.send_json(429,{"error":"this model already has an active request"}); return
+                    self.send_json(503,{"error":"model queue wait exceeded 90 seconds"}); return
                 size=int(self.headers.get("content-length","0"))
                 if size<2 or size>250_000: raise ValueError("request size refused")
                 body=json.loads(self.rfile.read(size)); director_identity=is_director_request(self.headers,director_token); agentic=body.pop("arena_agentic",True) is True

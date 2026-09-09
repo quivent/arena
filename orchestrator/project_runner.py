@@ -70,7 +70,7 @@ def chat(role, messages):
     endpoint=os.environ.get("QWEN_GATEWAY" if role=="qwen" else "GEMMA_GATEWAY",f"http://127.0.0.1:{8001 if role=='qwen' else 8000}/v1/chat/completions")
     body=json.dumps({"model":"governor","messages":messages,"temperature":0.2 if role=="qwen" else 0,"max_tokens":1800,"stream":False}).encode()
     request=urllib.request.Request(endpoint,data=body,headers={"Content-Type":"application/json"}); started=time.monotonic()
-    with urllib.request.urlopen(request,timeout=125) as response: payload=json.load(response)
+    with urllib.request.urlopen(request,timeout=360) as response: payload=json.load(response)
     output=payload["choices"][0]["message"].get("content")
     if not isinstance(output,str) or not output.strip(): raise ValueError("model returned no content")
     truncated=len(output)>MAX_OUTPUT
