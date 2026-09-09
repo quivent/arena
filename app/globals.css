@@ -109,6 +109,19 @@ input[type="range"] { width: 100%; margin: 5px 0 34px; accent-color: var(--signa
 .orb { margin-bottom: 8px; color: var(--signal); font-size: 42px; font-weight: 300; }
 
 .projects-panel { display: grid; grid-template-columns: 350px minmax(0,1fr); padding-top: 0; }
+.hive-overview { flex: none; padding: 36px 0 30px; }
+.hive-title { display: flex; gap: 40px; align-items: center; justify-content: space-between; }
+.hive-title h3 { font-size: clamp(36px,4vw,54px); line-height: 1.06; }.hive-title h3 span { color: var(--signal); }
+.hive-title p:not(.eyebrow) { max-width: 600px; font-size: 15px; color: var(--muted); line-height: 1.7; }
+.hive-roster { display: grid; gap: 12px; min-width: 250px; }
+.hive-roster button { display: grid; grid-template-columns: 12px 1fr; gap: 8px; text-align: left; background: white; border: 1px solid var(--line); padding: 18px; }
+.hive-roster span { grid-column: 2; color: var(--muted); font-size: 12px; }.hive-roster b { font-size: 16px; }
+.hive-roster i { width: 7px; height: 7px; background: var(--bad); border-radius: 50%; margin-top: 6px; }.hive-roster i.online { background: var(--good); }
+.hive-command-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border: 1px solid var(--line); margin-top: 24px; }
+.hive-command-grid > * { display: block; padding: 22px; text-align: left; background: #fff; border: 0; border-right: 1px solid var(--line); color: var(--ink); }.hive-command-grid > :last-child { border-right: 0; }
+.hive-command-grid span { font-size: 11px; color: var(--muted); }.hive-command-grid strong { display: block; font-size: 24px; font-weight: 500; margin: 15px 0; letter-spacing: -.04em; }.hive-command-grid p { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 0; }
+.hive-command-grid button:hover { background: #eeecff; }
+@media(max-width:800px) { .hive-title { flex-direction: column; align-items: stretch; }.hive-command-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 .project-controls { padding: 42px 38px 42px 0; border-right: 1px solid var(--line); }
 .project-controls > div { margin-bottom: 30px; }
 .inline-create { display: grid; grid-template-columns: 1fr auto; border-bottom: 1px solid #aaa69b; }

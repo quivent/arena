@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
-type Tab = "projects" | "discourse" | "hive" | "battle" | "gemma" | "qwen" | "corpus" | "proof" | "system";
+type Tab = "projects" | "discourse" | "training" | "battle" | "gemma" | "qwen" | "corpus" | "proof" | "system";
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type ChatActivity = { stage: string; label: string; elapsed_ms?: number };
 type Finding = { source: string; score: number; title: string; lesson: string; evidence: string };
@@ -69,11 +69,11 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
-const navLabel: Record<Tab, string> = { projects: "Work", discourse:"Debate", hive: "Training", battle: "Run", gemma: "Gemma", qwen: "Qwen", corpus: "Corpus", proof: "Proof", system: "System" };
+const navLabel: Record<Tab, string> = { projects: "Hive", discourse:"Convergence", training: "Training", battle: "Run", gemma: "Gemma", qwen: "Qwen", corpus: "Corpus", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
   projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
-  discourse: { index:"02", kicker:"LIVE DEBATE", title:"Qwen proposes. Gemma tests.", accent:"One question, alternating turns.", description:"Choose a queued motion, set the turn depth and timing, then watch Qwen and Gemma answer one another until the synthesis is earned." },
-  hive: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Design the mission. Observe execution. Inspect the evidence. Keep every run." },
+  discourse: { index:"02", kicker:"STRUCTURED CONVERGENCE", title:"Qwen proposes. Gemma tests.", accent:"One question, alternating turns.", description:"Choose a queued motion, set the turn depth and timing, then watch Qwen and Gemma answer one another until the synthesis is earned." },
+  training: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Design the mission. Observe execution. Inspect the evidence. Keep every run." },
   battle: { index: "04", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
   gemma: { index: "05", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
   qwen: { index: "06", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
@@ -82,7 +82,7 @@ const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accen
   system: { index: "09", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
 };
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("hive");
+  const [tab, setTab] = useState<Tab>("training");
   const [mission, setMission] = useState(
     "Develop reliable autonomous tool use: plan, execute, verify, recover, and report without fabricating success.",
   );
@@ -123,7 +123,7 @@ export default function Home() {
   useEffect(() => {
     const remembered=sessionStorage.getItem("arena.operator-key");
     if(!remembered){setAccessState("locked");return;}
-    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json() as Promise<{authorized:boolean}>;}).then((data)=>{if(data.authorized===true){const rememberedTab=sessionStorage.getItem("arena.active-tab-v2") as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
+    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json() as Promise<{authorized:boolean}>;}).then((data)=>{if(data.authorized===true){const savedTab=sessionStorage.getItem("arena.active-tab-v2");const rememberedTab=(savedTab==="hive"?"training":savedTab) as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
   },[]);
 
   useEffect(() => {
@@ -188,7 +188,7 @@ export default function Home() {
   const selectedDiscourse=discourseQueue.find((topic)=>topic.id===selectedTopic)||null;
   const discourseArchive=discourseQueue.filter((topic)=>topic.status==="completed"||Boolean(topic.final_artifact));
   const corpusItems=[
-    ...discourseArchive.map((topic)=>({id:`debate:${topic.id}`,kind:"DEBATE",title:topic.title,summary:topic.question,meta:`${topic.steps||topic.turns?.length||0} TURNS · ${topic.content_verified?"VERIFIED":"UNVERIFIED"}`,topic})),
+    ...discourseArchive.map((topic)=>({id:`debate:${topic.id}`,kind:"CONVERGENCE",title:topic.title,summary:topic.question,meta:`${topic.steps||topic.turns?.length||0} TURNS · ${topic.content_verified?"VERIFIED":"UNVERIFIED"}`,topic})),
     ...(evidence.feedback||[]).map((finding)=>({id:`finding:${finding.source}`,kind:"FINDING",title:finding.title,summary:finding.lesson,meta:`${finding.score}/100 · ${finding.source}`,finding})),
     ...projects.filter((project)=>project.latest?.final_artifact).map((project)=>({id:`project:${project.id}`,kind:"PROJECT",title:project.title,summary:project.latest?.objective||"Project artifact",meta:`${project.latest?.mode||"WORK"} · ${project.latest?.content_verified?"VERIFIED":"UNVERIFIED"}`,project})),
   ];
@@ -208,7 +208,7 @@ export default function Home() {
     if (running || !mission.trim()) return;
     setRunning(true);
     setStatus("training");
-    setTab("hive");
+    setTab("training");
     setSelectedTrainingRun("");
     try {
       const response = await fetch("/api/training", {
@@ -278,7 +278,7 @@ export default function Home() {
   }
 
   async function discourse(action:"configure"|"generate"|"run-next"|"run-topic",patch:Partial<DiscourseConfig>={}) {
-    if(!controlAvailable)return;setDiscourseStatus(action==="configure"?"saving":action==="generate"?"generating topics":"starting discourse");
+    if(!controlAvailable)return;setDiscourseStatus(action==="configure"?"saving":action==="generate"?"generating topics":"starting convergence");
     const response=await fetch("/api/discourse",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action,...patch,...(action==="run-topic"?{topic_id:selectedTopic}:{})})});
     if(!response.ok){setDiscourseStatus(await response.text());return;} if(action==="configure")setDiscourseConfig((current)=>({...current,...patch}));setDiscourseStatus(action==="configure"?"saved":"accepted · hive working");
   }
@@ -308,7 +308,7 @@ export default function Home() {
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["hive", "projects", "discourse", "corpus", "gemma", "qwen"] as Tab[]).map(
+          {(["training", "projects", "discourse", "corpus", "gemma", "qwen"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -335,7 +335,7 @@ export default function Home() {
 
       {tab === "discourse" && (
         <section className="panel discourse-panel">
-          <details className="debate-settings"><summary>Debate settings <span>{discourseConfig.depth} · {discourseConfig.agentic === "governed" ? "tools enabled" : "tools off"} · {discourseConfig.paused ? "cadence paused" : discourseConfig.frequency.replaceAll("_"," ")}</span></summary><aside className="discourse-tuner">
+          <details className="debate-settings"><summary>Convergence settings <span>{discourseConfig.depth} · {discourseConfig.agentic === "governed" ? "tools enabled" : "tools off"} · {discourseConfig.paused ? "cadence paused" : discourseConfig.frequency.replaceAll("_"," ")}</span></summary><aside className="discourse-tuner">
             <div className="runhead"><b>HIVE TUNING</b><span>{discourseConfig.paused?"PAUSED":"LIVE"}</span></div>
             <label>FREQUENCY</label><select value={discourseConfig.frequency} onChange={(e)=>tuneDiscourse({frequency:e.target.value})}><option value="manual">Manual</option><option value="15_minutes">Every 15 minutes</option><option value="hourly">Hourly</option><option value="six_hours">Every 6 hours</option><option value="daily">Daily</option></select>
             <label>TOPIC DEPTH</label><select value={discourseConfig.depth} onChange={(e)=>tuneDiscourse({depth:e.target.value})}><option value="brief">Brief · 2 turns</option><option value="standard">Standard · 3 turns</option><option value="deep">Deep · 5 turns</option></select>
@@ -348,35 +348,39 @@ export default function Home() {
           </aside></details>
           <div className="discourse-queue">
             <div className="queue-actions"><div><p className="eyebrow">TOPIC QUEUE</p><h3>{discourseQueue.filter(x=>x.status==="queued").length} waiting · {discourseQueue.filter(x=>x.status==="completed").length} complete</h3><small>{discourseConfig.frequency==="manual"?"Manual cadence":discourseConfig.next_due?`Next due ${new Date(discourseConfig.next_due).toLocaleString()}`:"Scheduler will establish the next cadence"}</small></div><div><button className="primary" onClick={()=>discourse("generate")} disabled={!controlAvailable||discourseConfig.paused}>GENERATE TOPICS</button><button onClick={()=>discourse("run-next")} disabled={!controlAvailable||discourseConfig.paused||!discourseQueue.some(x=>x.status==="queued")}>RUN OLDEST</button></div></div>
-            {!controlAvailable&&<button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
-            <p className="project-state" role="status">{discourseStatus==="ready"?"Choose a topic below, then Start debate. Completed transcripts are saved in Corpus.":discourseStatus}</p>
+            {!controlAvailable&&<button className="unlock" onClick={()=>setTab("training")}>ENTER OPERATOR KEY IN HIVE</button>}
+            <p className="project-state" role="status">{discourseStatus==="ready"?"Choose a topic below, then Start convergence. Completed transcripts are saved in Corpus.":discourseStatus}</p>
             <div className="discourse-workbench">
               <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Generate the first set of topics.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><button className={selectedTopic===topic.id?"selected":""} onClick={()=>setSelectedTopic(topic.id)} key={topic.id}><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b>{topic.title}</b><small className={topic.status==="running"?"live":""}>{topic.status}</small></button>)}</div>
-              <article className="discourse-stage">{!selectedDiscourse?<div className="empty"><h3>Select a motion.</h3><p>Qwen and Gemma will take alternating turns here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedDiscourse.status==="running"?"LIVE · QWEN × GEMMA":"DEBATE MOTION"}</p><h3>{selectedDiscourse.title}</h3></div><b>{selectedDiscourse.status}</b></div><p className="stage-question">{selectedDiscourse.question}</p><p className="stage-why">{selectedDiscourse.why}</p>{selectedDiscourse.configuration&&<div className="topic-formation">{selectedDiscourse.configuration.models} · {selectedDiscourse.configuration.models==="both"&&selectedDiscourse.configuration.formation!=="solo"?"ALTERNATING TURNS":"SINGLE MODEL"} · {selectedDiscourse.configuration.depth} · {selectedDiscourse.configuration.agentic}</div>}{selectedDiscourse.status==="queued"&&<button className="primary start-topic" disabled={!controlAvailable||discourseConfig.paused||discourseQueue.some(topic=>topic.status==="running")} onClick={()=>void discourse("run-topic")}>START DEBATE</button>}{selectedDiscourse.status==="running"&&<div className="live-action"><i/>LIVE · {selectedDiscourse.current_role?`${selectedDiscourse.current_role.toUpperCase()} IS WORKING ON TURN ${selectedDiscourse.current_step}`:`${selectedDiscourse.steps||0} TURNS COMPLETE`}</div>}<div className="stage-turns">{selectedDiscourse.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedDiscourse.final_artifact&&<details open><summary>FINAL TURN · UNVERIFIED</summary><ReadableArtifact content={selectedDiscourse.final_artifact}/></details>}{selectedDiscourse.status==="completed"&&<button className="secondary archive-link" onClick={()=>{setCorpusSearch("");setSelectedCorpus(`debate:${selectedDiscourse.id}`);setTab("corpus");}}>OPEN IN CORPUS</button>}</>}</article>
+              <article className="discourse-stage">{!selectedDiscourse?<div className="empty"><h3>Select a motion.</h3><p>Qwen and Gemma will take alternating turns here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedDiscourse.status==="running"?"ACTIVE · QWEN × GEMMA":"CONVERGENCE TOPIC"}</p><h3>{selectedDiscourse.title}</h3></div><b>{selectedDiscourse.status}</b></div><p className="stage-question">{selectedDiscourse.question}</p><p className="stage-why">{selectedDiscourse.why}</p>{selectedDiscourse.configuration&&<div className="topic-formation">{selectedDiscourse.configuration.models} · {selectedDiscourse.configuration.models==="both"&&selectedDiscourse.configuration.formation!=="solo"?"ALTERNATING TURNS":"SINGLE MODEL"} · {selectedDiscourse.configuration.depth} · {selectedDiscourse.configuration.agentic}</div>}{selectedDiscourse.status==="queued"&&<button className="primary start-topic" disabled={!controlAvailable||discourseConfig.paused||discourseQueue.some(topic=>topic.status==="running")} onClick={()=>void discourse("run-topic")}>START CONVERGENCE</button>}{selectedDiscourse.status==="running"&&<div className="live-action"><i/>LIVE · {selectedDiscourse.current_role?`${selectedDiscourse.current_role.toUpperCase()} IS WORKING ON TURN ${selectedDiscourse.current_step}`:`${selectedDiscourse.steps||0} TURNS COMPLETE`}</div>}<div className="stage-turns">{selectedDiscourse.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedDiscourse.final_artifact&&<details open><summary>FINAL TURN · UNVERIFIED</summary><ReadableArtifact content={selectedDiscourse.final_artifact}/></details>}{selectedDiscourse.status==="completed"&&<button className="secondary archive-link" onClick={()=>{setCorpusSearch("");setSelectedCorpus(`debate:${selectedDiscourse.id}`);setTab("corpus");}}>OPEN IN CORPUS</button>}</>}</article>
             </div>
           </div>
         </section>
       )}
 
-      {tab === "projects" && (
+      {tab === "projects" && (<>
+        <section className="panel hive-overview">
+          <div className="hive-title"><div><p className="eyebrow">THE COLLECTIVE / MISSION CONTROL</p><h3>One Hive.<br/><span>Work with a purpose.</span></h3><p>Give the collective a mission, choose its workflow, and follow the recorded work. This is the operating home—not a training run or a chat.</p></div><div className="hive-roster"><button onClick={()=>setTab("qwen")}><i className={health?.qwen?"online":""}/><b>Qwen</b><span>Execution & synthesis ↗</span></button><button onClick={()=>setTab("gemma")}><i className={health?.gemma?"online":""}/><b>Gemma</b><span>Critique & review ↗</span></button></div></div>
+          <div className="hive-command-grid"><div><span>Hive projects</span><strong>{projects.length}</strong><p>{projects.filter(project=>["queued","running"].includes(project.latest?.status||"")).length} recorded active · select a project below</p></div><button onClick={()=>setTab("training")}><span>Governor development</span><strong>Training ↗</strong><p>{running?"An evaluation is active":"Launch and inspect capability evaluations"}</p></button><button onClick={()=>setTab("discourse")}><span>Structured work queue</span><strong>Convergence ↗</strong><p>{discourseQueue.filter(topic=>topic.status==="queued").length} topics waiting · {discourseQueue.filter(topic=>topic.status==="running").length} recorded running</p></button><button onClick={()=>setTab("corpus")}><span>Collective record</span><strong>Corpus ↗</strong><p>{corpusItems.length} indexed findings, transcripts, and artifacts</p></button></div>
+        </section>
         <section className="panel projects-panel">
           <div className="project-controls">
-            <div><label>NEW PROJECT</label><div className="inline-create"><input value={projectTitle} onChange={(e)=>setProjectTitle(e.target.value)} placeholder="Project title"/><button onClick={createProject} disabled={!controlAvailable||!projectTitle.trim()}>CREATE</button></div></div>
+            <div><label>NEW HIVE PROJECT</label><div className="inline-create"><input value={projectTitle} onChange={(e)=>setProjectTitle(e.target.value)} placeholder="Project title"/><button onClick={createProject} disabled={!controlAvailable||!projectTitle.trim()}>CREATE</button></div></div>
             <div><label>ACTIVE PROJECT</label><select value={selectedProject} onChange={(e)=>setSelectedProject(e.target.value)}><option value="">Select a project</option>{projects.map((project)=><option value={project.id} key={project.id}>{project.title}</option>)}</select></div>
-            <div><label>WORKFLOW</label><div className="mode-switch">{["research","debate","consensus","algorithm","tools","protocol","advancement","training"].map((mode)=><button className={projectMode===mode?"active":""} onClick={()=>setProjectMode(mode)} key={mode}>{mode}</button>)}</div></div>
+            <div><label>WORKFLOW</label><div className="mode-switch">{["research","debate","consensus","algorithm","tools","protocol","advancement"].map((mode)=><button className={projectMode===mode?"active":""} onClick={()=>setProjectMode(mode)} key={mode}>{mode==="debate"?"convergence":mode}</button>)}</div></div>
             <div><label>OBJECTIVE</label><textarea value={projectObjective} onChange={(e)=>setProjectObjective(e.target.value)} placeholder="State the bounded question, task, or proposition…"/></div>
-            {!controlAvailable && <button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
-            <button className="primary" onClick={runProject} disabled={!controlAvailable||!selectedProject||!projectObjective.trim()}>RUN {projectMode.toUpperCase()}</button>
+            {!controlAvailable && <button className="unlock" onClick={()=>setTab("training")}>ENTER OPERATOR KEY IN HIVE</button>}
+            <button className="primary" onClick={runProject} disabled={!controlAvailable||!selectedProject||!projectObjective.trim()}>START {projectMode==="debate"?"CONVERGENCE":projectMode.toUpperCase()}</button>
             <p className="project-state">{projectStatus}</p>
           </div>
           <div className="project-ledger">
-            <div className="runhead"><b>PROJECT LEDGER</b><span>{projects.length} TOTAL</span></div>
+            <div className="runhead"><b>HIVE PROJECTS</b><span>{projects.length} TOTAL</span></div>
             {!projects.length ? <div className="empty"><div className="orb">01</div><h3>Create the first project.</h3><p>Its workflows, artifacts, receipts, findings, and proofs remain bound together in Arena / Hive.</p></div> : projects.map((project)=><article className={selectedProject===project.id?"selected":""} onClick={()=>setSelectedProject(project.id)} key={project.id}><div><span>{project.latest?.mode||"UNRUN"}</span><time>{new Date(project.created_at).toLocaleDateString()}</time></div><h3>{project.title}</h3>{project.latest ? <><p>{project.latest.objective}</p><div className="project-proof"><span>{project.latest.status}</span><span>{project.latest.steps} STEPS</span><span>CHAIN {project.latest.chain_head?.slice(0,10)||"PENDING"}</span><span>CONTENT UNVERIFIED</span></div>{project.latest.final_artifact&&<details><summary>READ FINDING</summary><ReadableArtifact content={project.latest.final_artifact}/></details>}</> : <p>No workflow has been run.</p>}</article>)}
           </div>
-        </section>
+        </section></>
       )}
 
-      {tab === "hive" && (
+      {tab === "training" && (
         <section className="panel training-studio">
           <div className="training-heading">
             <div><p className="eyebrow">GOVERNOR DEVELOPMENT</p><h3>Build capability.<br/><span>See what holds.</span></h3><p>A working record of the exercise, the response, the critique, and what to change next.</p></div>
@@ -446,7 +450,7 @@ export default function Home() {
         <section className={`panel model-lab ${tab}`}>
           <div className="model-header"><div><p className="eyebrow">DIRECT RESEARCH CHANNEL</p><h3>{tab === "gemma" ? "Gemma / Governor" : "Qwen / Architect"}</h3><p>{tab === "gemma" ? "Adversarial critique, calibration, and evidence review." : "Planning, synthesis, execution, and artifact construction."}</p></div><span className={health?.[tab] ? "online" : ""}>{health?.[tab] ? "ONLINE" : "OFFLINE"}</span></div>
           <div className="chat-well">
-            {!chat[tab].length && <div className="chat-empty"><b>{controlAvailable ? "OPEN CHANNEL" : "CHANNEL LOCKED"}</b><p>{controlAvailable ? "Ask a research question, inspect a hypothesis, or develop the next bounded experiment." : "Enter the operator key in Hive mission control to activate direct inference."}</p>{controlAvailable ? <div className="prompt-grid">{(tab === "gemma" ? ["Attack this hypothesis", "Design a harder verifier", "Find hidden assumptions"] : ["Plan a bounded experiment", "Build a test artifact", "Propose the next mutation"]).map((prompt) => <button key={prompt} onClick={() => setChatInput((current) => ({ ...current, [tab]: prompt }))}>{prompt}</button>)}</div> : <button className="unlock" onClick={() => setTab("hive")}>GO TO MISSION CONTROL</button>}</div>}
+            {!chat[tab].length && <div className="chat-empty"><b>{controlAvailable ? "OPEN CHANNEL" : "CHANNEL LOCKED"}</b><p>{controlAvailable ? "Ask a research question, inspect a hypothesis, or develop the next bounded experiment." : "Enter the operator key in Hive mission control to activate direct inference."}</p>{controlAvailable ? <div className="prompt-grid">{(tab === "gemma" ? ["Attack this hypothesis", "Design a harder verifier", "Find hidden assumptions"] : ["Plan a bounded experiment", "Build a test artifact", "Propose the next mutation"]).map((prompt) => <button key={prompt} onClick={() => setChatInput((current) => ({ ...current, [tab]: prompt }))}>{prompt}</button>)}</div> : <button className="unlock" onClick={() => setTab("training")}>GO TO MISSION CONTROL</button>}</div>}
             {chat[tab].map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span>{message.role === "user" ? "YOU" : tab.toUpperCase()}</span><p>{message.content}</p></div>)}
             {chatBusy===tab&&chatActivity[tab]&&<div className="chat-activity" role="status"><i/><span>{chatActivity[tab]?.label}</span>{typeof chatActivity[tab]?.elapsed_ms==="number"&&<b>{Math.round((chatActivity[tab]?.elapsed_ms||0)/1000)}s</b>}</div>}
           </div>
@@ -454,7 +458,7 @@ export default function Home() {
         </section>
       )}
 
-      {tab === "corpus" && <section className="panel corpus-panel"><div className="corpus-summary"><p className="eyebrow">KNOWLEDGE INDEX</p><h3>{corpusItems.length} durable records</h3><span>{evidence.aggregate?.unique_evidence_backed_lessons||0} promoted lessons</span></div><div className="corpus-search"><label htmlFor="corpus-search">Search the corpus</label><input id="corpus-search" type="search" value={corpusSearch} onChange={event=>setCorpusSearch(event.target.value)} placeholder="Find a question, claim, or passage…"/><span>{filteredCorpus.length} of {corpusItems.length} records</span><button className="secondary" disabled={!selectedCorpusItem} onClick={exportCorpus}>Download record</button></div><div className="discourse-workbench"><aside className="topic-list corpus-index">{filteredCorpus.map((item)=><button className={selectedCorpusItem?.id===item.id?"selected":""} key={item.id} onClick={()=>setSelectedCorpus(item.id)}><span>{item.kind}</span><b>{item.title}</b><small>{item.meta}</small></button>)}</aside><article className="discourse-stage corpus-reader">{!selectedCorpusItem?<div className="empty"><div className="orb">∅</div><h3>{corpusSearch?"No matching records.":"The corpus is empty."}</h3><p>{corpusSearch?"Try a different phrase. Search includes full debate transcripts.":"Completed debates, transcripts, findings, and project artifacts will accumulate here."}</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedCorpusItem.kind}</p><h3>{selectedCorpusItem.title}</h3></div><b>{selectedCorpusItem.meta}</b></div><p className="stage-question">{selectedCorpusItem.summary}</p>{"finding" in selectedCorpusItem&&<><ReadableArtifact content={selectedCorpusItem.finding.lesson}/>{selectedCorpusItem.finding.evidence&&<blockquote>{selectedCorpusItem.finding.evidence}</blockquote>}</>}{"project" in selectedCorpusItem&&selectedCorpusItem.project.latest?.final_artifact&&<ReadableArtifact content={selectedCorpusItem.project.latest.final_artifact}/>} {"topic" in selectedCorpusItem&&<><div className="archive-transcript"><p className="eyebrow">FULL TRANSCRIPT</p>{!selectedCorpusItem.topic.turns?.length&&<p>No turn-by-turn transcript was preserved for this record.</p>}{selectedCorpusItem.topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms · {turn.chain_hash?.slice(0,12)}…</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedCorpusItem.topic.final_artifact&&<div className="archive-synthesis"><p className="eyebrow">FINAL TURN · UNVERIFIED</p><ReadableArtifact content={selectedCorpusItem.topic.final_artifact}/></div>}</>}</>}</article></div></section>}
+      {tab === "corpus" && <section className="panel corpus-panel"><div className="corpus-summary"><p className="eyebrow">KNOWLEDGE INDEX</p><h3>{corpusItems.length} durable records</h3><span>{evidence.aggregate?.unique_evidence_backed_lessons||0} promoted lessons</span></div><div className="corpus-search"><label htmlFor="corpus-search">Search the corpus</label><input id="corpus-search" type="search" value={corpusSearch} onChange={event=>setCorpusSearch(event.target.value)} placeholder="Find a question, claim, or passage…"/><span>{filteredCorpus.length} of {corpusItems.length} records</span><button className="secondary" disabled={!selectedCorpusItem} onClick={exportCorpus}>Download record</button></div><div className="discourse-workbench"><aside className="topic-list corpus-index">{filteredCorpus.map((item)=><button className={selectedCorpusItem?.id===item.id?"selected":""} key={item.id} onClick={()=>setSelectedCorpus(item.id)}><span>{item.kind}</span><b>{item.title}</b><small>{item.meta}</small></button>)}</aside><article className="discourse-stage corpus-reader">{!selectedCorpusItem?<div className="empty"><div className="orb">∅</div><h3>{corpusSearch?"No matching records.":"The corpus is empty."}</h3><p>{corpusSearch?"Try a different phrase. Search includes full convergence transcripts.":"Completed convergences, transcripts, findings, and project artifacts will accumulate here."}</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedCorpusItem.kind}</p><h3>{selectedCorpusItem.title}</h3></div><b>{selectedCorpusItem.meta}</b></div><p className="stage-question">{selectedCorpusItem.summary}</p>{"finding" in selectedCorpusItem&&<><ReadableArtifact content={selectedCorpusItem.finding.lesson}/>{selectedCorpusItem.finding.evidence&&<blockquote>{selectedCorpusItem.finding.evidence}</blockquote>}</>}{"project" in selectedCorpusItem&&selectedCorpusItem.project.latest?.final_artifact&&<ReadableArtifact content={selectedCorpusItem.project.latest.final_artifact}/>} {"topic" in selectedCorpusItem&&<><div className="archive-transcript"><p className="eyebrow">FULL TRANSCRIPT</p>{!selectedCorpusItem.topic.turns?.length&&<p>No turn-by-turn transcript was preserved for this record.</p>}{selectedCorpusItem.topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms · {turn.chain_hash?.slice(0,12)}…</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedCorpusItem.topic.final_artifact&&<div className="archive-synthesis"><p className="eyebrow">FINAL TURN · UNVERIFIED</p><ReadableArtifact content={selectedCorpusItem.topic.final_artifact}/></div>}</>}</>}</article></div></section>}
 
       {tab === "proof" && (
         <section className="panel">
