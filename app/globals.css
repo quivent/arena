@@ -216,23 +216,26 @@ input[type="range"] { width: 100%; margin: 5px 0 34px; accent-color: var(--signa
 .model-header p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .model-header > span { color: var(--muted); font: 600 9px ui-monospace, monospace; }
 .model-header > span.online { color: var(--good); }
-.chat-well { min-height: 430px; max-height: 650px; overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 38px 0; }
+.chat-well { min-height: clamp(480px, 62dvh, 900px); max-height: none; overflow: auto; display: flex; flex-direction: column; gap: 24px; padding: 38px 0; }
 .chat-empty { margin: auto; max-width: 520px; text-align: center; color: var(--muted); }
-.chat-empty b { color: var(--ink); font: 600 10px ui-monospace, monospace; letter-spacing: .12em; }
+.chat-empty b { color: var(--ink); font: 600 12px ui-monospace, monospace; letter-spacing: .08em; }
+.model-lab .chat-empty p { font-size: 17px; line-height: 1.7; }
+.model-lab .prompt-grid button { min-height: 44px; font-size: 14px; }
 .prompt-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin-top: 22px; }
 .prompt-grid button, .unlock { padding: 9px 12px; border: 1px solid #b5b1a7; border-radius: 0; color: #5e6069; background: #fff; font-size: 11px; }
 .prompt-grid button:hover, .unlock:hover { color: #fff; border-color: var(--signal); background: var(--signal); }
 .unlock { margin-top: 18px; }
-.chat-message { max-width: min(760px, 78%); padding: 18px 20px; border: 1px solid var(--line); background: #fff; box-shadow: 4px 4px 0 #ddd9cf; animation: message-in 220ms ease-out; }
+.chat-message { max-width: min(900px, 90%); padding: 24px 28px; border: 1px solid var(--line); background: #fff; box-shadow: 4px 4px 0 #ddd9cf; animation: message-in 220ms ease-out; overflow-wrap: anywhere; flex-shrink: 0; }
 .chat-message.user { align-self: flex-end; color: #fff; border-color: var(--ink); background: var(--ink); box-shadow: 4px 4px 0 var(--signal); }
-.chat-message span { color: var(--muted); font: 600 8px ui-monospace, monospace; letter-spacing: .13em; }
-.chat-message p { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.6; }
-.chat-activity { display: flex; align-items: center; gap: 9px; color: var(--muted); font: 600 9px ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.chat-message span { color: var(--muted); font: 600 12px ui-monospace, monospace; letter-spacing: .08em; }
+.chat-message.user span { color: #c8c9d0; }
+.chat-message p { margin: 12px 0 0; white-space: pre-wrap; font-size: 17px; line-height: 1.7; }
+.chat-activity { display: flex; align-items: center; gap: 9px; color: var(--muted); font: 600 12px ui-monospace, monospace; letter-spacing: .03em; text-transform: uppercase; }
 .chat-activity i { width: 6px; height: 6px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 0 color-mix(in srgb, var(--signal) 45%, transparent); animation: activity-pulse 1.4s infinite; }
 .chat-activity b { color: #696d69; font-weight: 500; }
 .chat-compose { display: grid; grid-template-columns: 1fr 120px; gap: 18px; padding: 22px 0; border-top: 1px solid var(--line); }
-.chat-compose textarea { min-height: 62px; margin: 0; }
-.chat-compose button { border: 1px solid var(--ink); color: var(--bg); background: var(--ink); font: 650 9px ui-monospace, monospace; letter-spacing: .08em; }
+.chat-compose textarea { min-height: 100px; margin: 0; padding: 16px; font-size: 17px; line-height: 1.6; border: 1px solid var(--line); background: #fff; }
+.chat-compose button { border: 1px solid var(--ink); color: var(--bg); background: var(--ink); font: 650 14px ui-monospace, monospace; letter-spacing: .04em; }
 .chat-compose button:disabled { opacity: .25; }
 .chat-compose button:not(:disabled):hover { border-color: var(--signal); background: var(--signal); }
 @keyframes activity-pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
@@ -347,7 +350,8 @@ footer { display: flex; gap: 34px; margin-top: auto; padding: 18px 32px; border-
   .protocol-map > div { min-height: 145px; border-right: 0; border-bottom: 1px solid var(--line); }
   .chat-compose { grid-template-columns: 1fr; }
   .chat-compose button { min-height: 44px; }
-  .chat-message { max-width: 92%; }
+  .chat-message { max-width: 100%; padding: 20px; }
+  .chat-compose textarea { font-size: 16px; }
   .consensus-banner { align-items: flex-start; flex-direction: column; gap: 24px; }
   .consensus-protocol { overflow-x: auto; justify-content: flex-start; }
   footer { flex-wrap: wrap; }
