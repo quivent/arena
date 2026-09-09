@@ -156,6 +156,7 @@ input[type="range"] { width: 100%; margin: 5px 0 34px; accent-color: var(--signa
 .topic-formation { margin-top: 15px; color: var(--muted)!important; font: 600 9px ui-monospace,monospace; text-transform: uppercase; }
 .topic-detail { margin-top: 24px; }
 .start-topic { width: auto; padding: 0 20px; }
+.archive-link { width:auto; margin-top:28px; padding:0 18px; }
 .live-action { margin-top: 20px; padding: 13px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--good); font: 600 9px ui-monospace,monospace; letter-spacing: .08em; }
 .live-action i { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--good); animation: message-in .8s ease infinite alternate; }
 .discourse-turn { margin-top: 22px; padding: 18px; border: 1px solid var(--line); background: #fff; box-shadow: 5px 5px 0 #dcd8ce; }
@@ -231,6 +232,20 @@ input[type="range"] { width: 100%; margin: 5px 0 34px; accent-color: var(--signa
 .research-grid article h3 { margin: 60px 0 12px; font-size: 24px; }
 .research-grid article p { color: var(--muted); line-height: 1.6; }
 .research-grid blockquote { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: #aeb1ae; font: 11px/1.6 ui-monospace, monospace; }
+.discourse-archive-head { display:flex; align-items:end; justify-content:space-between; gap:24px; padding:34px 0 24px; border-top:1px solid var(--line); }
+.discourse-archive-head h3 { font-size:30px; }
+.discourse-archive-head > b { color:var(--signal); font:600 9px ui-monospace,monospace; letter-spacing:.1em; }
+.discourse-archive { border-top:1px solid var(--line); }
+.discourse-archive > details { border-bottom:1px solid var(--line); }
+.discourse-archive > details > summary { padding:28px 0; cursor:pointer; list-style:none; }
+.discourse-archive > details > summary::-webkit-details-marker { display:none; }
+.discourse-archive > details > summary span,.discourse-archive > details > summary small { color:var(--muted); font:600 8px ui-monospace,monospace; letter-spacing:.1em; text-transform:uppercase; }
+.discourse-archive > details > summary h3 { margin:12px 0 8px; font-size:26px; }
+.discourse-archive > details > summary p { max-width:800px; color:var(--muted); line-height:1.55; }
+.archive-transcript { padding:8px 0 30px; }
+.archive-transcript .discourse-turn { background:var(--surface); box-shadow:none; }
+.archive-synthesis { margin:0 0 34px; padding:28px; border-left:2px solid var(--signal); background:var(--surface); }
+.archive-synthesis .artifact-readable { color:var(--ink); }
 .consensus-protocol { display: flex; justify-content: space-between; gap: 18px; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); font: 600 9px ui-monospace, monospace; letter-spacing: .08em; }
 .consensus-protocol i { color: #444844; font-style: normal; }
 
