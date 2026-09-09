@@ -12,6 +12,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*_args): pass
 
 class ProjectRunnerTests(unittest.TestCase):
+    def test_evidence_workflows_are_closed(self):
+        source=RUNNER.read_text()
+        for mode in ("tools","protocol","advancement"):
+            self.assertIn(f'"{mode}": [',source)
+        self.assertIn("If evidence is absent, return an experiment plan",source)
+
     def test_algorithm_is_stored_hash_chained_and_never_executed(self):
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler); thread=threading.Thread(target=server.serve_forever,daemon=True); thread.start()
         marker=Path("/tmp/arena-must-not-exist"); marker.unlink(missing_ok=True)

@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { arenaRoot, studioToken } from "../local-config";
 
-const modes = new Set(["training", "debate", "consensus", "research", "algorithm"]);
+const modes = new Set(["training", "debate", "consensus", "research", "algorithm", "tools", "protocol", "advancement"]);
 const root = path.join(arenaRoot(), "hive", "projects");
 
 async function authorized(req: NextRequest) {

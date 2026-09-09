@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
-type Tab = "projects" | "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
+type Tab = "projects" | "discourse" | "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type Finding = { source: string; score: number; title: string; lesson: string; evidence: string };
 type ProjectRun = { run_id: string; mode: string; objective: string; status: string; steps: number; chain_head?: string; final_artifact?: string; content_verified: boolean };
 type ArenaProject = { id: string; title: string; created_at: string; latest?: ProjectRun | null };
+type DiscourseConfig = { frequency:string; depth:string; breadth:string; models:string; formation:string; agentic:string; paused:boolean; next_due?:string|null };
+type DiscourseTopic = { id:string; title:string; question:string; why:string; track?:string; status:string; created_at:string; steps?:number; final_artifact?:string; content_verified:boolean; configuration?:Partial<DiscourseConfig> };
 type DirectorDecision = { target_capability: string; reason: string; authority: string; evidence_sha256: string; verifier_version: string; selected_scenario: number; advisor: { mode: string; status: string; model?: string | null } };
 type CycleRecord = { cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
@@ -63,16 +65,17 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
-const navLabel: Record<Tab, string> = { projects: "Projects", hive: "Hive", battle: "Battle", gemma: "Gemma", qwen: "Qwen", research: "Research", proof: "Proof", system: "System" };
+const navLabel: Record<Tab, string> = { projects: "Projects", discourse:"Discourse", hive: "Hive", battle: "Battle", gemma: "Gemma", qwen: "Qwen", research: "Research", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
   projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
-  hive: { index: "02", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
-  battle: { index: "03", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
-  gemma: { index: "04", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
-  qwen: { index: "05", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
-  research: { index: "06", kicker: "COUNCIL RESEARCH", title: "Turn conflict into knowledge.", accent: "Findings converge—or remain contested.", description: "Review model discoveries, evidence-backed consensus, unresolved disagreements, and the lessons promoted into Council." },
-  proof: { index: "07", kicker: "TRAINING LEDGER", title: "Growth must leave a trace.", accent: "No claim outranks its proof.", description: "Inspect trajectories, robustness, training artifacts, failure density, and the provenance of every score." },
-  system: { index: "08", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
+  discourse: { index:"02", kicker:"HIVE DISCOURSE", title:"Cultivate the questions.", accent:"Let the Hive form the conversation.", description:"Tune cadence, intellectual range, model composition, and formation—then watch a durable queue become discourse." },
+  hive: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
+  battle: { index: "04", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
+  gemma: { index: "05", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
+  qwen: { index: "06", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
+  research: { index: "07", kicker: "COUNCIL RESEARCH", title: "Turn conflict into knowledge.", accent: "Findings converge—or remain contested.", description: "Review model discoveries, evidence-backed consensus, unresolved disagreements, and the lessons promoted into Council." },
+  proof: { index: "08", kicker: "TRAINING LEDGER", title: "Growth must leave a trace.", accent: "No claim outranks its proof.", description: "Inspect trajectories, robustness, training artifacts, failure density, and the provenance of every score." },
+  system: { index: "09", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
 };
 export default function Home() {
   const [tab, setTab] = useState<Tab>("projects");
@@ -81,6 +84,9 @@ export default function Home() {
   );
   const [rounds, setRounds] = useState(6);
   const [accessKey, setAccessKey] = useState("");
+  const [accessDraft,setAccessDraft]=useState("");
+  const [accessState,setAccessState]=useState<"checking"|"locked"|"authorized">("checking");
+  const [accessError,setAccessError]=useState(false);
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("ready");
   const [evidence, setEvidence] = useState<Evidence>({
@@ -97,11 +103,19 @@ export default function Home() {
   const [projectMode, setProjectMode] = useState("research");
   const [projectObjective, setProjectObjective] = useState("");
   const [projectStatus, setProjectStatus] = useState("ready");
+  const [discourseConfig,setDiscourseConfig]=useState<DiscourseConfig>({frequency:"manual",depth:"standard",breadth:"balanced",models:"both",formation:"dialectic",agentic:"off",paused:false,next_due:null});
+  const [discourseQueue,setDiscourseQueue]=useState<DiscourseTopic[]>([]);
+  const [discourseStatus,setDiscourseStatus]=useState("ready");
 
   useEffect(() => {
+    const remembered=sessionStorage.getItem("arena.operator-key");
+    if(!remembered){setAccessState("locked");return;}
+    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json();}).then((data)=>{if(data.authorized===true){setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
+  },[]);
+
+  useEffect(() => {
+    if(accessState!=="authorized")return;
     let alive = true;
-    const rememberedKey = sessionStorage.getItem("arena.operator-key");
-    if (rememberedKey) setAccessKey(rememberedKey);
     const load = () => {
       fetch("/api/runs")
         .then((r) => (r.ok ? r.json() : null))
@@ -127,6 +141,7 @@ export default function Home() {
         })
         .catch(() => {});
       fetch("/api/projects").then((r) => r.json()).then((data) => { if (alive && Array.isArray(data.projects)) { setProjects(data.projects); setSelectedProject((current) => current || data.projects[0]?.id || ""); } }).catch(() => {});
+      fetch("/api/discourse").then((r)=>r.json()).then((data)=>{if(alive&&data.config&&Array.isArray(data.queue)){setDiscourseConfig(data.config);setDiscourseQueue(data.queue);}}).catch(()=>{});
     };
     load();
     const timer = setInterval(load, 5000);
@@ -134,13 +149,9 @@ export default function Home() {
       alive = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [accessState]);
 
-  function updateAccessKey(value: string) {
-    setAccessKey(value);
-    if (value) sessionStorage.setItem("arena.operator-key", value);
-    else sessionStorage.removeItem("arena.operator-key");
-  }
+  async function enterArena(event:FormEvent){event.preventDefault();if(!accessDraft)return;setAccessError(false);try{const response=await fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${accessDraft}`}});const data=await response.json();if(!response.ok||data.authorized!==true)throw new Error();sessionStorage.setItem("arena.operator-key",accessDraft);setAccessKey(accessDraft);setAccessDraft("");setAccessState("authorized");}catch{sessionStorage.removeItem("arena.operator-key");setAccessError(true);setAccessState("locked");}}
 
   const scores = evidence.latest?.scores || [];
   const controlAvailable = evidence.snapshot === false && health?.control === true && Boolean(accessKey);
@@ -207,6 +218,13 @@ export default function Home() {
     if(!response.ok){setProjectStatus(await response.text());return;} setProjectStatus("accepted · models working");
   }
 
+  async function discourse(action:"configure"|"generate"|"run-next",patch:Partial<DiscourseConfig>={}) {
+    if(!controlAvailable)return;setDiscourseStatus(action==="configure"?"saving":action==="generate"?"generating topics":"starting discourse");
+    const response=await fetch("/api/discourse",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action,...patch})});
+    if(!response.ok){setDiscourseStatus(await response.text());return;} if(action==="configure")setDiscourseConfig((current)=>({...current,...patch}));setDiscourseStatus(action==="configure"?"saved":"accepted · hive working");
+  }
+  function tuneDiscourse(patch:Partial<DiscourseConfig>){const adjusted={...patch};if(patch.models&&patch.models!=="both"&&!['solo','parallel'].includes(discourseConfig.formation))adjusted.formation="solo";void discourse("configure",adjusted);}
+
   function exportRun() {
     const blob = new Blob(
       [
@@ -230,6 +248,8 @@ export default function Home() {
     URL.revokeObjectURL(anchor.href);
   }
 
+  if(accessState!=="authorized")return <main className="access-page"><div className="access-mark">H</div><form onSubmit={enterArena}><p className="eyebrow">ARENA / PRIVATE STUDIO</p><h1>Enter.</h1><input autoFocus type="password" aria-label="Arena access key" value={accessDraft} onChange={(e)=>setAccessDraft(e.target.value)} disabled={accessState==="checking"} autoComplete="off" data-lpignore="true" placeholder=""/>{accessError&&<p>Access not recognized.</p>}</form><span>{accessState==="checking"?"VERIFYING SESSION":"PRESS RETURN"}</span></main>;
+
   return (
     <main>
       <header>
@@ -239,7 +259,7 @@ export default function Home() {
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["projects", "hive", "battle", "gemma", "qwen", "research", "proof", "system"] as Tab[]).map(
+          {(["projects", "discourse", "hive", "battle", "gemma", "qwen", "research", "proof", "system"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -279,15 +299,37 @@ export default function Home() {
       <section className="launch-rail" aria-label="Start work">
         <button onClick={() => setTab("projects")}><span>01</span><b>New Project</b><small>Research · consensus · algorithms</small></button>
         <button onClick={() => setTab("hive")}><span>02</span><b>Train Governors</b><small>Measured evolution in Council</small></button>
-        <button onClick={() => { setProjectMode("debate"); setTab("projects"); }}><span>03</span><b>Open Discourse</b><small>Qwen position · Gemma opposition</small></button>
+        <button onClick={() => setTab("discourse")}><span>03</span><b>Open Discourse</b><small>Queue · cadence · formations</small></button>
       </section>
+
+      {tab === "discourse" && (
+        <section className="panel discourse-panel">
+          <aside className="discourse-tuner">
+            <div className="runhead"><b>HIVE TUNING</b><span>{discourseConfig.paused?"PAUSED":"LIVE"}</span></div>
+            <label>FREQUENCY</label><select value={discourseConfig.frequency} onChange={(e)=>tuneDiscourse({frequency:e.target.value})}><option value="manual">Manual</option><option value="15_minutes">Every 15 minutes</option><option value="hourly">Hourly</option><option value="six_hours">Every 6 hours</option><option value="daily">Daily</option></select>
+            <label>TOPIC DEPTH</label><select value={discourseConfig.depth} onChange={(e)=>tuneDiscourse({depth:e.target.value})}><option value="brief">Brief · 2 turns</option><option value="standard">Standard · 3 turns</option><option value="deep">Deep · 5 turns</option></select>
+            <label>BREADTH</label><select value={discourseConfig.breadth} onChange={(e)=>tuneDiscourse({breadth:e.target.value})}><option value="focused">Focused · 3 topics</option><option value="balanced">Balanced · 5 topics</option><option value="expansive">Expansive · 8 topics</option></select>
+            <label>MODEL COMPOSITION</label><select value={discourseConfig.models} onChange={(e)=>tuneDiscourse({models:e.target.value})}><option value="both">Gemma + Qwen</option><option value="qwen">Qwen only</option><option value="gemma">Gemma only</option></select>
+            <label>FORMATION</label><select value={discourseConfig.formation} onChange={(e)=>tuneDiscourse({formation:e.target.value})}>{(discourseConfig.models==="both"?["dialectic","parallel","relay","council","solo"]:["solo","parallel"]).map(x=><option value={x} key={x}>{x[0].toUpperCase()+x.slice(1)}</option>)}</select>
+            <label>AGENTIC MODE</label><div className="agentic-toggle"><button className={discourseConfig.agentic==="off"?"active":""} onClick={()=>tuneDiscourse({agentic:"off"})}>OFF</button><button className={discourseConfig.agentic==="governed"?"active":""} onClick={()=>tuneDiscourse({agentic:"governed"})}>GOVERNED TOOLS</button></div>
+            <p className="tool-truth"><b>QWEN</b> allowlisted verification shell<br/><b>GEMMA</b> critique only · no executable tool</p>
+            <button className="secondary" onClick={()=>tuneDiscourse({paused:!discourseConfig.paused})}>{discourseConfig.paused?"RESUME CADENCE":"PAUSE CADENCE"}</button>
+          </aside>
+          <div className="discourse-queue">
+            <div className="queue-actions"><div><p className="eyebrow">TOPIC QUEUE</p><h3>{discourseQueue.filter(x=>x.status==="queued").length} waiting · {discourseQueue.filter(x=>x.status==="completed").length} complete</h3><small>{discourseConfig.frequency==="manual"?"Manual cadence":discourseConfig.next_due?`Next due ${new Date(discourseConfig.next_due).toLocaleString()}`:"Scheduler will establish the next cadence"}</small></div><div><button onClick={()=>discourse("generate")} disabled={!controlAvailable||discourseConfig.paused}>GENERATE TOPICS</button><button className="primary" onClick={()=>discourse("run-next")} disabled={!controlAvailable||discourseConfig.paused||!discourseQueue.some(x=>x.status==="queued")}>RUN NEXT</button></div></div>
+            {!controlAvailable&&<button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
+            <p className="project-state">{discourseStatus}</p>
+            <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Ask the Hive to generate discourse, tool studies, protocols, and evidence-backed advancements.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><article key={topic.id}><div><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b>{topic.status}</b></div><h3>{topic.title}</h3><p>{topic.question}</p><small>{topic.why}</small>{topic.configuration&&<div className="topic-formation">{topic.configuration.models} · {topic.configuration.formation} · {topic.configuration.depth} · {topic.configuration.agentic}</div>}{topic.final_artifact&&<details><summary>READ DISCOURSE</summary><ReadableArtifact content={topic.final_artifact}/></details>}</article>)}</div>
+          </div>
+        </section>
+      )}
 
       {tab === "projects" && (
         <section className="panel projects-panel">
           <div className="project-controls">
             <div><label>NEW PROJECT</label><div className="inline-create"><input value={projectTitle} onChange={(e)=>setProjectTitle(e.target.value)} placeholder="Project title"/><button onClick={createProject} disabled={!controlAvailable||!projectTitle.trim()}>CREATE</button></div></div>
             <div><label>ACTIVE PROJECT</label><select value={selectedProject} onChange={(e)=>setSelectedProject(e.target.value)}><option value="">Select a project</option>{projects.map((project)=><option value={project.id} key={project.id}>{project.title}</option>)}</select></div>
-            <div><label>WORKFLOW</label><div className="mode-switch">{["training","debate","consensus","research","algorithm"].map((mode)=><button className={projectMode===mode?"active":""} onClick={()=>setProjectMode(mode)} key={mode}>{mode}</button>)}</div></div>
+            <div><label>WORKFLOW</label><div className="mode-switch">{["research","debate","consensus","algorithm","tools","protocol","advancement","training"].map((mode)=><button className={projectMode===mode?"active":""} onClick={()=>setProjectMode(mode)} key={mode}>{mode}</button>)}</div></div>
             <div><label>OBJECTIVE</label><textarea value={projectObjective} onChange={(e)=>setProjectObjective(e.target.value)} placeholder="State the bounded question, task, or proposition…"/></div>
             {!controlAvailable && <button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
             <button className="primary" onClick={runProject} disabled={!controlAvailable||!selectedProject||!projectObjective.trim()}>RUN {projectMode.toUpperCase()}</button>
@@ -317,19 +359,6 @@ export default function Home() {
               max="12"
               value={rounds}
               onChange={(e) => setRounds(Number(e.target.value))}
-            />
-            <label>OPERATOR ACCESS KEY</label>
-            <input
-              className="access-key"
-              type="text"
-              inputMode="text"
-              autoComplete="off"
-              data-lpignore="true"
-              data-1p-ignore="true"
-              data-form-type="other"
-              value={accessKey}
-              onChange={(e) => updateAccessKey(e.target.value)}
-              placeholder="retained for this browser session"
             />
             <div className="rubric">
               <label>MEASUREMENT RUBRIC</label>

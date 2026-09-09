@@ -65,8 +65,9 @@ def main():
         replica=os.environ.get("ARENA_REPLICA_DIR");
         if replica: env["ARENA_REPLICA_DIR"]=replica
         processes.append(start(["npm","run","dev","--","--hostname","127.0.0.1","--port",PORT],"web",env))
+        processes.append(start([gateway_python,str(ROOT/"orchestrator"/"discourse_scheduler.py")],"discourse-scheduler",env))
         wait(f"http://127.0.0.1:{PORT}/api/health",processes[4],2)
-        print(f"Arena → http://127.0.0.1:{PORT}\nOperator key file → {token_path}\nLogs → {LOGS}\nPress Ctrl-C to stop all five local services.",flush=True)
+        print(f"Arena → http://127.0.0.1:{PORT}\nOperator key file → {token_path}\nLogs → {LOGS}\nPress Ctrl-C to stop all six local services.",flush=True)
         signal.pause()
     except KeyboardInterrupt: pass
     finally:

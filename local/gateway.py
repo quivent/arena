@@ -28,9 +28,9 @@ def is_director_request(headers, expected_token):
     left=hashlib.sha256(supplied.encode()).digest(); right=hashlib.sha256(expected_token.encode()).digest()
     return hmac.compare_digest(left,right)
 
-def tools_for_request(role, director_identity=False):
+def tools_for_request(role, director_identity=False, agentic=True):
     """Tool denial is credential-bound, never inferred from a model name."""
-    return [] if director_identity else ([SHELL_TOOL] if role=="qwen" else [])
+    return [] if director_identity or not agentic else ([SHELL_TOOL] if role=="qwen" else [])
 
 def director_response_is_safe(message):
     return not (message.get("tool_calls") or message.get("function_call"))
@@ -57,8 +57,8 @@ def make_handler(role, upstream_url, model, director_token=""):
                     self.send_json(429,{"error":"this model already has an active request"}); return
                 size=int(self.headers.get("content-length","0"))
                 if size<2 or size>250_000: raise ValueError("request size refused")
-                body=json.loads(self.rfile.read(size)); director_identity=is_director_request(self.headers,director_token)
-                body["tools"]=tools_for_request(role,director_identity) if role=="qwen" else body.get("tools",[])
+                body=json.loads(self.rfile.read(size)); director_identity=is_director_request(self.headers,director_token); agentic=body.pop("arena_agentic",True) is True
+                body["tools"]=tools_for_request(role,director_identity,agentic) if role=="qwen" else []
                 first=upstream(upstream_url,body,model)
                 message=first.get("choices",[{}])[0].get("message",{})
                 calls=message.get("tool_calls") or []
