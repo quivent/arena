@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 type Tab = "projects" | "discourse" | "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
 type ChatMessage = { role: "user" | "assistant"; content: string };
+type ChatActivity = { stage: string; label: string; elapsed_ms?: number };
 type Finding = { source: string; score: number; title: string; lesson: string; evidence: string };
 type ProjectRun = { run_id: string; mode: string; objective: string; status: string; steps: number; chain_head?: string; final_artifact?: string; content_verified: boolean };
 type ArenaProject = { id: string; title: string; created_at: string; latest?: ProjectRun | null };
@@ -99,6 +100,7 @@ export default function Home() {
   const [chat, setChat] = useState<Record<"gemma" | "qwen", ChatMessage[]>>({ gemma: [], qwen: [] });
   const [chatInput, setChatInput] = useState<Record<"gemma" | "qwen", string>>({ gemma: "", qwen: "" });
   const [chatBusy, setChatBusy] = useState<"gemma" | "qwen" | null>(null);
+  const [chatActivity, setChatActivity] = useState<Record<"gemma" | "qwen", ChatActivity | null>>({ gemma: null, qwen: null });
   const [projects, setProjects] = useState<ArenaProject[]>([]);
   const [projectTitle, setProjectTitle] = useState("");
   const [selectedProject, setSelectedProject] = useState("");
@@ -200,6 +202,7 @@ export default function Home() {
     setChat((current) => ({ ...current, [lane]: next }));
     setChatInput((current) => ({ ...current, [lane]: "" }));
     setChatBusy(lane);
+    setChatActivity((current) => ({ ...current, [lane]: { stage: "queued", label: `${lane} request queued` } }));
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -207,10 +210,18 @@ export default function Home() {
         body: JSON.stringify({ lane, messages: [{ role: "system", content: `You are the ${lane} research lane inside Arena. Respond directly, precisely, and distinguish observation from inference. Do not call tools unless the user provides an exact bounded exercise.` }, ...next] }),
       });
       if (!response.ok) throw new Error(await response.text());
-      const data = await response.json();
-      setChat((current) => ({ ...current, [lane]: [...next, { role: "assistant", content: data.content }] }));
+      if (!response.body) throw new Error("stream unavailable");
+      const reader=response.body.getReader(); const decoder=new TextDecoder(); let buffer=""; let answer="";
+      for (;;) {
+        const {done,value}=await reader.read(); buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});
+        const lines=buffer.split("\n"); buffer=done?"":lines.pop()||"";
+        for(const line of lines){if(!line.trim())continue;const event=JSON.parse(line);if(event.type==="activity")setChatActivity((current)=>({...current,[lane]:event}));else if(event.type==="delta"){answer+=event.content;setChat((current)=>({...current,[lane]:[...next,{role:"assistant",content:answer}]}));}else if(event.type==="error")throw new Error(event.message);else if(event.type==="done")setChatActivity((current)=>({...current,[lane]:{stage:"done",label:"response complete",elapsed_ms:event.elapsed_ms}}));}
+        if(done)break;
+      }
+      if(!answer.trim())throw new Error("model returned no response");
     } catch (error) {
       setChat((current) => ({ ...current, [lane]: [...next, { role: "assistant", content: `Request failed: ${error instanceof Error ? error.message : "unknown error"}` }] }));
+      setChatActivity((current)=>({...current,[lane]:{stage:"error",label:"request failed"}}));
     } finally { setChatBusy(null); }
   }
 
@@ -433,6 +444,7 @@ export default function Home() {
           <div className="chat-well">
             {!chat[tab].length && <div className="chat-empty"><b>{controlAvailable ? "OPEN CHANNEL" : "CHANNEL LOCKED"}</b><p>{controlAvailable ? "Ask a research question, inspect a hypothesis, or develop the next bounded experiment." : "Enter the operator key in Hive mission control to activate direct inference."}</p>{controlAvailable ? <div className="prompt-grid">{(tab === "gemma" ? ["Attack this hypothesis", "Design a harder verifier", "Find hidden assumptions"] : ["Plan a bounded experiment", "Build a test artifact", "Propose the next mutation"]).map((prompt) => <button key={prompt} onClick={() => setChatInput((current) => ({ ...current, [tab]: prompt }))}>{prompt}</button>)}</div> : <button className="unlock" onClick={() => setTab("hive")}>GO TO MISSION CONTROL</button>}</div>}
             {chat[tab].map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span>{message.role === "user" ? "YOU" : tab.toUpperCase()}</span><p>{message.content}</p></div>)}
+            {chatBusy===tab&&chatActivity[tab]&&<div className="chat-activity" role="status"><i/><span>{chatActivity[tab]?.label}</span>{typeof chatActivity[tab]?.elapsed_ms==="number"&&<b>{Math.round((chatActivity[tab]?.elapsed_ms||0)/1000)}s</b>}</div>}
           </div>
           <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); sendChat(tab); }}><textarea value={chatInput[tab]} onChange={(event) => setChatInput((current) => ({ ...current, [tab]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (controlAvailable && !chatBusy && chatInput[tab].trim()) sendChat(tab); } }} aria-keyshortcuts="Enter" placeholder={controlAvailable ? `Send a bounded inquiry to ${tab}… (Shift+Enter for a new line)` : "Enter operator key in Hive to open this channel"} disabled={!controlAvailable || chatBusy === tab}/><button type="submit" disabled={!controlAvailable || Boolean(chatBusy) || !chatInput[tab].trim()}>{chatBusy === tab ? "THINKING" : "TRANSMIT"}</button></form>
         </section>
