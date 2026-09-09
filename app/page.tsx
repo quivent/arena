@@ -69,11 +69,11 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
-const navLabel: Record<Tab, string> = { projects: "Hive", discourse:"Convergence", training: "Training", battle: "Run", gemma: "Gemma", qwen: "Qwen", corpus: "Corpus", proof: "Proof", system: "System" };
+const navLabel: Record<Tab, string> = { projects: "Hive", discourse:"Converge", training: "Learn", battle: "Run", gemma: "Gemma", qwen: "Qwen", corpus: "Evidence", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
-  projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
-  discourse: { index:"02", kicker:"STRUCTURED CONVERGENCE", title:"Qwen proposes. Gemma tests.", accent:"One question, alternating turns.", description:"Choose a queued motion, set the turn depth and timing, then watch Qwen and Gemma answer one another until the synthesis is earned." },
-  training: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Design the mission. Observe execution. Inspect the evidence. Keep every run." },
+  projects: { index: "01", kicker: "ARENA / HIVE", title: "Turn a question into evidence.", accent: "The work starts here.", description: "Give the Hive a bounded objective. The Director chooses the workflow, specialists do the work, and every result returns as an inspectable record." },
+  discourse: { index:"02", kicker:"STRUCTURED CONVERGENCE", title:"Let the specialists disagree usefully.", accent:"Qwen constructs. Gemma tests.", description:"Queue a question, watch the models take distinct roles, and keep the synthesis only when the exchange earns it." },
+  training: { index: "03", kicker: "CAPABILITY DEVELOPMENT", title: "Make the system better at a job.", accent: "Learn from what holds.", description: "Run a bounded exercise, inspect the artifact and critique, then preserve only lessons supported by evidence." },
   battle: { index: "04", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
   gemma: { index: "05", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
   qwen: { index: "06", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
@@ -82,7 +82,7 @@ const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accen
   system: { index: "09", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
 };
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("training");
+  const [tab, setTab] = useState<Tab>("projects");
   const [mission, setMission] = useState(
     "Develop reliable autonomous tool use: plan, execute, verify, recover, and report without fabricating success.",
   );
@@ -123,7 +123,7 @@ export default function Home() {
   useEffect(() => {
     const remembered=sessionStorage.getItem("arena.operator-key");
     if(!remembered){setAccessState("locked");return;}
-    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json() as Promise<{authorized:boolean}>;}).then((data)=>{if(data.authorized===true){const savedTab=sessionStorage.getItem("arena.active-tab-v2");const rememberedTab=(savedTab==="hive"?"training":savedTab) as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
+    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json() as Promise<{authorized:boolean}>;}).then((data)=>{if(data.authorized===true){const savedTab=sessionStorage.getItem("arena.active-tab-v2");const rememberedTab=(savedTab==="hive"?"projects":savedTab) as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
   },[]);
 
   useEffect(() => {
@@ -310,11 +310,12 @@ export default function Home() {
       <header>
         <div className="mark">H</div>
         <div>
-          <p className="eyebrow">COUNCIL RESEARCH</p>
+          <p className="eyebrow">GOVERNED MODEL WORK</p>
           <h1>Arena</h1>
+          <p className="brand-note">Specialists coordinate. Evidence decides.</p>
         </div>
         <nav aria-label="Primary">
-          {(["training", "projects", "discourse", "battle", "corpus", "proof", "gemma", "qwen", "system"] as Tab[]).map(
+          {(["projects", "discourse", "training", "corpus", "system"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -326,6 +327,12 @@ export default function Home() {
               </button>
             ),
           )}
+          <details className="nav-more">
+            <summary>More</summary>
+            <div>
+              {(["battle", "gemma", "qwen", "proof"] as Tab[]).map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{navLabel[item]}</button>)}
+            </div>
+          </details>
         </nav>
         <div className="presence">
           <span><i className={health?.gemma ? "online" : ""} />G</span>

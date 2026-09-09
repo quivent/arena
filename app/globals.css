@@ -391,6 +391,18 @@ footer { display: flex; gap: 34px; margin-top: auto; padding: 18px 32px; border-
 @keyframes message-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 
+/* ponytail: one calm shell over the existing evidence surfaces; keep the dense specialist views available in More. */
+.brand-note { margin: 3px 0 0; color: var(--muted); font-size: 10px; letter-spacing: .01em; }
+.nav-more { position: relative; margin-left: 2px; }
+.nav-more summary { min-height: 36px; display: grid; place-items: center; padding: 0 11px; border: 1px solid transparent; border-radius: 7px; color: #777f8d; cursor: pointer; font: 590 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; list-style: none; text-transform: uppercase; }
+.nav-more summary::-webkit-details-marker { display: none; }
+.nav-more summary:hover, .nav-more[open] summary { color: var(--ink); border-color: var(--line); background: #ffffffaa; }
+.nav-more > div { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; display: grid; min-width: 138px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 14px 30px #1820331c; }
+.nav-more > div button { min-height: 34px; padding: 0 10px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; text-align: left; font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; }
+.nav-more > div button:hover, .nav-more > div button.active { color: var(--ink); background: var(--surface); }
+@media(max-width:1100px) { .brand-note { display: none; } nav { margin-left: 12px; } nav button, .nav-more summary { padding-inline: 8px; } }
+@media(max-width:760px) { header { padding: 12px 16px; flex-wrap: wrap; } header > div:nth-child(2) { margin-right: auto; } nav { order: 3; width: 100%; margin: 0; overflow-x: auto; } nav button, .nav-more summary { flex-shrink: 0; } .presence { position: absolute; top: 20px; right: 16px; } }
+
 @media (max-width: 900px) {
   header { flex-wrap: wrap; padding: 12px 18px; }
   nav { order: 3; width: 100%; margin: 2px 0 0; overflow-x: auto; }
