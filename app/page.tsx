@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
-type Tab = "projects" | "discourse" | "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
+type Tab = "projects" | "discourse" | "hive" | "battle" | "gemma" | "qwen" | "corpus" | "proof" | "system";
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type ChatActivity = { stage: string; label: string; elapsed_ms?: number };
 type Finding = { source: string; score: number; title: string; lesson: string; evidence: string };
@@ -67,15 +67,15 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
-const navLabel: Record<Tab, string> = { projects: "Work", discourse:"Discourse", hive: "Training", battle: "Run", gemma: "Gemma", qwen: "Qwen", research: "Findings", proof: "Proof", system: "System" };
+const navLabel: Record<Tab, string> = { projects: "Work", discourse:"Debate", hive: "Training", battle: "Run", gemma: "Gemma", qwen: "Qwen", corpus: "Corpus", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
   projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
-  discourse: { index:"02", kicker:"HIVE DISCOURSE", title:"Set the inquiry in motion.", accent:"Compose, tune, queue, and conduct.", description:"This is the live orchestration room: choose the subject, formation, cadence, models, and depth. Completed discourse moves into Findings." },
+  discourse: { index:"02", kicker:"LIVE DEBATE", title:"Qwen proposes. Gemma tests.", accent:"One question, alternating turns.", description:"Choose a queued motion, set the turn depth and timing, then watch Qwen and Gemma answer one another until the synthesis is earned." },
   hive: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
   battle: { index: "04", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
   gemma: { index: "05", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
   qwen: { index: "06", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
-  research: { index: "07", kicker: "COUNCIL RESEARCH", title: "Turn conflict into knowledge.", accent: "Findings converge—or remain contested.", description: "Review model discoveries, evidence-backed consensus, unresolved disagreements, and the lessons promoted into Council." },
+  corpus: { index: "07", kicker: "ARENA CORPUS", title: "Everything the Hive has learned.", accent: "Browse the accumulated record.", description: "Findings, completed debates, transcripts, syntheses, project artifacts, and promoted Council evidence live here as one navigable corpus." },
   proof: { index: "08", kicker: "TRAINING LEDGER", title: "Growth must leave a trace.", accent: "No claim outranks its proof.", description: "Inspect trajectories, robustness, training artifacts, failure density, and the provenance of every score." },
   system: { index: "09", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
 };
@@ -111,6 +111,7 @@ export default function Home() {
   const [discourseQueue,setDiscourseQueue]=useState<DiscourseTopic[]>([]);
   const [discourseStatus,setDiscourseStatus]=useState("ready");
   const [selectedTopic,setSelectedTopic]=useState("");
+  const [selectedCorpus,setSelectedCorpus]=useState("");
 
   useEffect(() => {
     const remembered=sessionStorage.getItem("arena.operator-key");
@@ -167,6 +168,12 @@ export default function Home() {
   const controlAvailable = evidence.snapshot === false && health?.control === true && Boolean(accessKey);
   const selectedDiscourse=discourseQueue.find((topic)=>topic.id===selectedTopic)||null;
   const discourseArchive=discourseQueue.filter((topic)=>topic.status==="completed"||Boolean(topic.final_artifact));
+  const corpusItems=[
+    ...discourseArchive.map((topic)=>({id:`debate:${topic.id}`,kind:"DEBATE",title:topic.title,summary:topic.question,meta:`${topic.steps||topic.turns?.length||0} TURNS · ${topic.content_verified?"VERIFIED":"UNVERIFIED"}`,topic})),
+    ...(evidence.feedback||[]).map((finding)=>({id:`finding:${finding.source}`,kind:"FINDING",title:finding.title,summary:finding.lesson,meta:`${finding.score}/100 · ${finding.source}`,finding})),
+    ...projects.filter((project)=>project.latest?.final_artifact).map((project)=>({id:`project:${project.id}`,kind:"PROJECT",title:project.title,summary:project.latest?.objective||"Project artifact",meta:`${project.latest?.mode||"WORK"} · ${project.latest?.content_verified?"VERIFIED":"UNVERIFIED"}`,project})),
+  ];
+  const selectedCorpusItem=corpusItems.find((item)=>item.id===selectedCorpus)||corpusItems[0]||null;
 
   async function start() {
     if (running || !mission.trim()) return;
@@ -282,7 +289,7 @@ export default function Home() {
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["projects", "discourse", "hive", "research", "gemma", "qwen"] as Tab[]).map(
+          {(["projects", "discourse", "hive", "corpus", "gemma", "qwen"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -326,7 +333,7 @@ export default function Home() {
             <p className="project-state">{discourseStatus}</p>
             <div className="discourse-workbench">
               <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Generate the first set of topics.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><button className={selectedTopic===topic.id?"selected":""} onClick={()=>setSelectedTopic(topic.id)} key={topic.id}><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b>{topic.title}</b><small className={topic.status==="running"?"live":""}>{topic.status}</small></button>)}</div>
-              <article className="discourse-stage">{!selectedDiscourse?<div className="empty"><h3>Select an inquiry.</h3><p>Its live formation and active turns will appear here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedDiscourse.status==="running"?"LIVE DISCOURSE":"DISCOURSE BRIEF"}</p><h3>{selectedDiscourse.title}</h3></div><b>{selectedDiscourse.status}</b></div><p className="stage-question">{selectedDiscourse.question}</p><p className="stage-why">{selectedDiscourse.why}</p>{selectedDiscourse.configuration&&<div className="topic-formation">{selectedDiscourse.configuration.models} · {selectedDiscourse.configuration.formation} · {selectedDiscourse.configuration.depth} · {selectedDiscourse.configuration.agentic}</div>}{selectedDiscourse.status==="queued"&&<button className="primary start-topic" onClick={()=>void discourse("run-topic")}>START THIS DISCOURSE</button>}{selectedDiscourse.status==="running"&&<><div className="live-action"><i/>LIVE · {selectedDiscourse.current_role?`${selectedDiscourse.current_role.toUpperCase()} IS WORKING ON TURN ${selectedDiscourse.current_step}`:`${selectedDiscourse.steps||0} TURNS COMPLETE`}</div><div className="stage-turns">{selectedDiscourse.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}</div></>}{selectedDiscourse.status==="completed"&&<button className="secondary archive-link" onClick={()=>setTab("research")}>OPEN TRANSCRIPT IN FINDINGS</button>}</>}</article>
+              <article className="discourse-stage">{!selectedDiscourse?<div className="empty"><h3>Select a motion.</h3><p>Qwen and Gemma will take alternating turns here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedDiscourse.status==="running"?"LIVE · QWEN × GEMMA":"DEBATE MOTION"}</p><h3>{selectedDiscourse.title}</h3></div><b>{selectedDiscourse.status}</b></div><p className="stage-question">{selectedDiscourse.question}</p><p className="stage-why">{selectedDiscourse.why}</p>{selectedDiscourse.configuration&&<div className="topic-formation">{selectedDiscourse.configuration.models} · ALTERNATING TURNS · {selectedDiscourse.configuration.depth} · {selectedDiscourse.configuration.agentic}</div>}{selectedDiscourse.status==="queued"&&<button className="primary start-topic" onClick={()=>void discourse("run-topic")}>START DEBATE</button>}{selectedDiscourse.status==="running"&&<div className="live-action"><i/>LIVE · {selectedDiscourse.current_role?`${selectedDiscourse.current_role.toUpperCase()} IS WORKING ON TURN ${selectedDiscourse.current_step}`:`${selectedDiscourse.steps||0} TURNS COMPLETE`}</div>}<div className="stage-turns">{selectedDiscourse.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedDiscourse.final_artifact&&<details open><summary>FINAL SYNTHESIS</summary><ReadableArtifact content={selectedDiscourse.final_artifact}/></details>}{selectedDiscourse.status==="completed"&&<button className="secondary archive-link" onClick={()=>setTab("corpus")}>OPEN IN CORPUS</button>}</>}</article>
             </div>
           </div>
         </section>
@@ -451,24 +458,7 @@ export default function Home() {
         </section>
       )}
 
-      {tab === "research" && (
-        <section className="panel research-panel">
-          <div className="consensus-banner">
-            <div><p className="eyebrow">COUNCIL CONSENSUS</p><h3>{(evidence.aggregate?.unique_evidence_backed_lessons || 0) > 0 ? "Evidence-backed convergence" : "Consensus not yet earned"}</h3></div>
-            <div className="consensus-count"><b>{evidence.aggregate?.unique_evidence_backed_lessons ?? 0}</b><span>PROMOTED<br/>LESSONS</span></div>
-          </div>
-          <div className="research-grid">
-            {(evidence.feedback || []).map((finding) => <article key={finding.source}><div><span>{finding.source}</span><b>{finding.score}/100</b></div><h3>{finding.title}</h3><p>{finding.lesson}</p>{finding.evidence && <blockquote>{finding.evidence}</blockquote>}</article>)}
-            {!evidence.feedback?.length && <div className="empty"><div className="orb">∅</div><h3>No findings promoted.</h3><p>Research enters this archive only after it points to observable evidence.</p></div>}
-          </div>
-          <div className="discourse-archive-head"><div><p className="eyebrow">DISCOURSE ARCHIVE</p><h3>Debates, transcripts, and synthesis.</h3></div><b>{discourseArchive.length} RECORDS</b></div>
-          <div className="discourse-archive">
-            {discourseArchive.map((topic)=><details key={topic.id}><summary><span>{topic.track||"HIVE DISCOURSE"}</span><h3>{topic.title}</h3><p>{topic.question}</p><small>{topic.steps||topic.turns?.length||0} TURNS · {topic.configuration?.formation||"FORMATION UNRECORDED"} · {topic.content_verified?"VERIFIED":"UNVERIFIED"}</small></summary><div className="archive-transcript"><p className="eyebrow">FULL TRANSCRIPT</p>{topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms · {turn.chain_hash?.slice(0,12)}…</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{topic.final_artifact&&<div className="archive-synthesis"><p className="eyebrow">FINAL SYNTHESIS</p><ReadableArtifact content={topic.final_artifact}/></div>}</details>)}
-            {!discourseArchive.length&&<div className="empty"><div className="orb">∅</div><h3>No discourse archived.</h3><p>Completed transcripts and their final synthesis will collect here.</p></div>}
-          </div>
-          <div className="consensus-protocol"><span>PROPOSE</span><i>→</i><span>ATTACK</span><i>→</i><span>VERIFY</span><i>→</i><span>TRANSFER</span><i>→</i><span>PROMOTE</span></div>
-        </section>
-      )}
+      {tab === "corpus" && <section className="panel corpus-panel"><div className="corpus-summary"><p className="eyebrow">KNOWLEDGE INDEX</p><h3>{corpusItems.length} durable records</h3><span>{evidence.aggregate?.unique_evidence_backed_lessons||0} promoted lessons</span></div><div className="discourse-workbench"><aside className="topic-list corpus-index">{corpusItems.map((item)=><button className={selectedCorpusItem?.id===item.id?"selected":""} key={item.id} onClick={()=>setSelectedCorpus(item.id)}><span>{item.kind}</span><b>{item.title}</b><small>{item.meta}</small></button>)}</aside><article className="discourse-stage corpus-reader">{!selectedCorpusItem?<div className="empty"><div className="orb">∅</div><h3>The corpus is empty.</h3><p>Verified findings, debates, transcripts, and project artifacts will accumulate here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedCorpusItem.kind}</p><h3>{selectedCorpusItem.title}</h3></div><b>{selectedCorpusItem.meta}</b></div><p className="stage-question">{selectedCorpusItem.summary}</p>{"finding" in selectedCorpusItem&&<><ReadableArtifact content={selectedCorpusItem.finding.lesson}/>{selectedCorpusItem.finding.evidence&&<blockquote>{selectedCorpusItem.finding.evidence}</blockquote>}</>}{"project" in selectedCorpusItem&&selectedCorpusItem.project.latest?.final_artifact&&<ReadableArtifact content={selectedCorpusItem.project.latest.final_artifact}/>} {"topic" in selectedCorpusItem&&<><div className="archive-transcript"><p className="eyebrow">FULL TRANSCRIPT</p>{selectedCorpusItem.topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms · {turn.chain_hash?.slice(0,12)}…</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedCorpusItem.topic.final_artifact&&<div className="archive-synthesis"><p className="eyebrow">SYNTHESIS</p><ReadableArtifact content={selectedCorpusItem.topic.final_artifact}/></div>}</>}</>}</article></div></section>}
 
       {tab === "proof" && (
         <section className="panel">
