@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Loopback-only, allowlisted tool gateway for local Arena models."""
-import argparse, json, subprocess, threading, urllib.request
+import argparse, hashlib, hmac, json, os, subprocess, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOWED_COMMANDS = {
@@ -22,12 +22,25 @@ SHELL_TOOL = {"type":"function","function":{"name":"shell","description":"Run th
 def canonicalize_command(command):
     return command.replace("\\n","\n") if isinstance(command,str) else command
 
+def is_director_request(headers, expected_token):
+    supplied=headers.get("X-Arena-Director-Token","")
+    if not expected_token or not supplied: return False
+    left=hashlib.sha256(supplied.encode()).digest(); right=hashlib.sha256(expected_token.encode()).digest()
+    return hmac.compare_digest(left,right)
+
+def tools_for_request(role, director_identity=False):
+    """Tool denial is credential-bound, never inferred from a model name."""
+    return [] if director_identity else ([SHELL_TOOL] if role=="qwen" else [])
+
+def director_response_is_safe(message):
+    return not (message.get("tool_calls") or message.get("function_call"))
+
 def upstream(url, body, model):
     body={**body,"model":model,"stream":False,"enable_thinking":False,"chat_template_kwargs":{"enable_thinking":False}}
     request=urllib.request.Request(url,data=json.dumps(body).encode(),headers={"content-type":"application/json"})
     with urllib.request.urlopen(request,timeout=240) as response: return json.load(response)
 
-def make_handler(role, upstream_url, model):
+def make_handler(role, upstream_url, model, director_token=""):
     request_lock=threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         def send_json(self,status,payload):
@@ -44,10 +57,12 @@ def make_handler(role, upstream_url, model):
                     self.send_json(429,{"error":"this model already has an active request"}); return
                 size=int(self.headers.get("content-length","0"))
                 if size<2 or size>250_000: raise ValueError("request size refused")
-                body=json.loads(self.rfile.read(size)); body["tools"]=[SHELL_TOOL] if role=="qwen" else body.get("tools",[])
+                body=json.loads(self.rfile.read(size)); director_identity=is_director_request(self.headers,director_token)
+                body["tools"]=tools_for_request(role,director_identity) if role=="qwen" else body.get("tools",[])
                 first=upstream(upstream_url,body,model)
                 message=first.get("choices",[{}])[0].get("message",{})
                 calls=message.get("tool_calls") or []
+                if director_identity and not director_response_is_safe(message): raise ValueError("Director response attempted a tool call")
                 if role!="qwen" or not calls: self.send_json(200,first); return
                 if len(calls)!=1: raise ValueError("exactly one tool call is allowed")
                 call=calls[0]; function=call.get("function",{})
@@ -73,6 +88,6 @@ def make_handler(role, upstream_url, model):
 
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument("--role",choices=("gemma","qwen"),required=True); parser.add_argument("--model",required=True); parser.add_argument("--upstream",required=True); parser.add_argument("--port",type=int,required=True); args=parser.parse_args()
-    ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(args.role,args.upstream,args.model)).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(args.role,args.upstream,args.model,os.environ.get("ARENA_DIRECTOR_TOKEN",""))).serve_forever()
 
 if __name__=="__main__": main()

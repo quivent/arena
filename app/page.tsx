@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 
 type Tab = "launch" | "evidence" | "feedback" | "system";
-type CycleRecord = { cycle: number; scenario: string; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
+type DirectorDecision = { target_capability: string; reason: string; authority: string; evidence_sha256: string; verifier_version: string; selected_scenario: number; advisor: { mode: string; status: string; model?: string | null } };
+type CycleRecord = { cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
   run_id: string;
   cycles: number;
@@ -225,8 +226,8 @@ export default function Home() {
             <em>Watch it evolve.</em>
           </h2>
           <p className="lede">
-            Architect acts. Governor measures. Council remembers. Every round
-            must earn the next.
+            Architect acts. Governor measures. Council remembers. A constrained
+            Director selects each round, and every round must earn the next.
           </p>
         </div>
         <div className="metric">
@@ -321,6 +322,16 @@ export default function Home() {
               <div className="turns">
                 {evidence.cycle_records.map((record) => (
                   <div className="cyclepair" key={record.cycle}>
+                    {record.director && (
+                      <section className="turn director">
+                        <div className="turnmeta"><span>Cycle {record.cycle} · Director curriculum</span><b>{record.director.authority.replaceAll("_", " ")} · {record.director.advisor.mode.replaceAll("_", " ")}</b></div>
+                        <div className="director-body">
+                          <strong>{record.director.target_capability.replaceAll("_", " ")}</strong>
+                          <p>{record.director.reason}</p>
+                          <small>Scenario {record.director.selected_scenario + 1} · evidence {record.director.evidence_sha256.slice(0, 12)}… · {record.director.verifier_version}</small>
+                        </div>
+                      </section>
+                    )}
                     <section className="turn qwen">
                       <div className="turnmeta"><span>Cycle {record.cycle} · Architect artifact</span><b>{record.latency_ms.qwen ?? "—"} ms</b></div>
                       <pre>{record.artifact}</pre>
@@ -429,6 +440,10 @@ export default function Home() {
             <div>
               <label>ADMISSION · {controlAvailable ? "OPEN" : "CLOSED"}</label>
               <code>same-origin · durable runner · singleton lock</code>
+            </div>
+            <div>
+              <label>DIRECTOR · CONSTRAINED</label>
+              <code>curriculum only · verifier remains authoritative</code>
             </div>
           </div>
           <div className="incident">

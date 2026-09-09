@@ -29,12 +29,20 @@ def start(command,name,env=None):
     log=(LOGS/f"{name}.log").open("a",encoding="utf-8")
     return subprocess.Popen(command,cwd=ROOT,env=env or os.environ.copy(),stdout=log,stderr=subprocess.STDOUT)
 
+def load_or_create_secret(path):
+    try: return path.read_text().strip()
+    except FileNotFoundError:
+        value=secrets.token_urlsafe(32); descriptor=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(descriptor,"w") as handle: handle.write(value+"\n")
+        return value
+
 def main():
     require_machine(); STATE.mkdir(parents=True,exist_ok=True); LOGS.mkdir(parents=True,exist_ok=True)
     state_link=ROOT/".arena-state"
     if not state_link.exists(): state_link.symlink_to(STATE,target_is_directory=True)
-    token_path=STATE/"operator-token"; token=token_path.read_text().strip() if token_path.exists() else secrets.token_urlsafe(32)
-    if not token_path.exists(): token_path.write_text(token+"\n"); token_path.chmod(0o600)
+    token_path=STATE/"operator-token"; token=load_or_create_secret(token_path)
+    director_token_path=STATE/"director-token"; director_token=load_or_create_secret(director_token_path)
+    if not token or not director_token: raise SystemExit("Arena token file is empty; refusing to start")
     dev_vars=ROOT/".dev.vars"
     dev_vars.write_text(f'HIVE_STUDIO_TOKEN="{token}"\nCOUNCIL_TRAINING_DIR="{STATE}"\nSTUDIO_DIRECT_CHAT_ENABLED="1"\n')
     dev_vars.chmod(0o600)
@@ -49,9 +57,10 @@ def main():
         print("Arena local: loading Gemma and Qwen (first run downloads resumably through the Hugging Face cache)…",flush=True)
         wait("http://127.0.0.1:8100/health",processes[0]); wait("http://127.0.0.1:8101/health",processes[1])
         processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","gemma","--model",GEMMA,"--upstream","http://127.0.0.1:8100/v1/chat/completions","--port","8000"],"gemma-gateway"))
-        processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","qwen","--model",QWEN,"--upstream","http://127.0.0.1:8101/v1/chat/completions","--port","8001"],"qwen-gateway"))
+        gateway_env={**os.environ,"ARENA_DIRECTOR_TOKEN":director_token}
+        processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","qwen","--model",QWEN,"--upstream","http://127.0.0.1:8101/v1/chat/completions","--port","8001"],"qwen-gateway",gateway_env))
         wait("http://127.0.0.1:8000/health",processes[2],1); wait("http://127.0.0.1:8001/health",processes[3],1)
-        env={**os.environ,"ARENA_LOCAL":"1","ARENA_PROFILE":"local","STUDIO_DIRECT_CHAT_ENABLED":"1","COUNCIL_TRAINING_DIR":str(STATE),"HIVE_STUDIO_TOKEN":token,"GEMMA_GATEWAY":"http://127.0.0.1:8000/v1/chat/completions","QWEN_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","GEMMA_HEALTH_URL":"http://127.0.0.1:8000/v1/models","QWEN_HEALTH_URL":"http://127.0.0.1:8001/v1/models"}
+        env={**os.environ,"ARENA_LOCAL":"1","ARENA_PROFILE":"local","STUDIO_DIRECT_CHAT_ENABLED":"1","COUNCIL_TRAINING_DIR":str(STATE),"HIVE_STUDIO_TOKEN":token,"GEMMA_GATEWAY":"http://127.0.0.1:8000/v1/chat/completions","QWEN_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_MODEL":"director","ARENA_DIRECTOR_TOKEN":director_token,"GEMMA_HEALTH_URL":"http://127.0.0.1:8000/v1/models","QWEN_HEALTH_URL":"http://127.0.0.1:8001/v1/models"}
         replica=os.environ.get("ARENA_REPLICA_DIR");
         if replica: env["ARENA_REPLICA_DIR"]=replica
         processes.append(start(["npm","run","dev","--","--hostname","127.0.0.1","--port",PORT],"web",env))

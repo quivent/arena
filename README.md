@@ -4,6 +4,15 @@ Evidence-governed Gemma/Qwen training studio. Qwen executes bounded exercises,
 Gemma critiques and scores them, and only evidence-backed lessons are preserved
 under `~/.council/training-studio`.
 
+A constrained Director selects the next capability from a bounded evidence
+window. It can choose curriculum but cannot score artifacts, override the
+deterministic verifier, promote memory, or stop a run. Set `DIRECTOR_GATEWAY`
+and `DIRECTOR_MODEL` to add an OpenAI-compatible advisory model; unavailable or
+invalid advice is recorded and falls back to a replayable deterministic choice.
+The local launcher uses Qwen for this bounded advisory pass by default; its
+choice is restricted to the Director's deterministic shortlist and it gains no
+scoring, memory-promotion, verification, or stopping authority.
+
 ## Start locally
 
 From any directory:

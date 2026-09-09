@@ -17,5 +17,14 @@ class LocalGatewayTests(unittest.TestCase):
     def test_non_allowlisted_command_remains_refused(self):
         self.assertNotIn(GATEWAY.canonicalize_command("uname -a"), GATEWAY.ALLOWED_COMMANDS)
 
+    def test_director_never_receives_execution_tools(self):
+        self.assertEqual(GATEWAY.tools_for_request("qwen", True), [])
+        self.assertEqual(GATEWAY.tools_for_request("qwen", False), [GATEWAY.SHELL_TOOL])
+        self.assertTrue(GATEWAY.is_director_request({"X-Arena-Director-Token":"secret"},"secret"))
+        self.assertFalse(GATEWAY.is_director_request({"X-Arena-Director-Token":"wrong"},"secret"))
+        self.assertFalse(GATEWAY.is_director_request({"X-Arena-Director-Token":""},""))
+        self.assertFalse(GATEWAY.is_director_request({"X-Arena-Director-Token":"much-longer-wrong-token"},"x"))
+        self.assertFalse(GATEWAY.director_response_is_safe({"tool_calls":[{"function":{"name":"shell"}}]}))
+
 if __name__ == "__main__":
     unittest.main()

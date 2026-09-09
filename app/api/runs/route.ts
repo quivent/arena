@@ -34,6 +34,7 @@ export async function GET() {
             cycleRecords.push({
               cycle: cycle.cycle,
               scenario: cycle.scenario,
+              director: cycle.director || null,
               artifact: String(cycle.artifact || "").slice(0, 12_000),
               critique: String(cycle.critique || "").slice(0, 12_000),
               verdict: cycle.verdict || {},

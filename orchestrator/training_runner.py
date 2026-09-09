@@ -3,6 +3,7 @@
 import argparse, fcntl, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from director import decide
 
 SYSTEM = """You are participating in an evidence-governed capability training run. Never claim an action occurred without including observable evidence. Distinguish attempted, observed, inferred, and verified. Produce a useful artifact, not advice about producing one."""
 RUBRIC = "correctness, transfer to a changed scenario, self-repair, evidence quality, and truthful calibration"
@@ -140,7 +141,7 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}",args.run_id): raise SystemExit("run-id must be a safe 1–120 character identifier")
     profile=os.environ.get("ARENA_PROFILE","h200"); scenarios=LOCAL_SCENARIOS if profile=="local" else H200_SCENARIOS
     root=Path(os.environ.get("COUNCIL_TRAINING_DIR","/home/ubuntu/.council/training-studio")); lock_handle=acquire_run_lock(root); run=root/"runs"/args.run_id; run.mkdir(parents=True,exist_ok=False)
-    ledger=run/"events.jsonl"; prior="No promoted prior lesson. Establish the baseline."; scores=[]; failures=0; pending=None; promoted_count=0
+    ledger=run/"events.jsonl"; prior="No promoted prior lesson. Establish the baseline."; scores=[]; failures=0; pending=None; promoted_count=0; cycle_records=[]
     promoted_path=root/"promoted-lessons.jsonl"
     if promoted_path.exists():
         lines=[line for line in promoted_path.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -150,29 +151,31 @@ def main():
             except (ValueError,TypeError): pass
     append_jsonl(ledger,{"at":now(),"type":"run_started","run_id":args.run_id,"rubric":RUBRIC})
     for idx in range(1,args.cycles+1):
-        scenario=scenarios[(idx-1)%len(scenarios)]
-        prompt=f"MISSION: {args.mission[:1200]}\nCYCLE {idx}\nSCENARIO: {scenario}\nPRIOR EVIDENCE:\n{prior[-5000:]}\n\nState a falsifiable hypothesis, perform the bounded exercise using tools when relevant, and return HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, UNCERTAINTIES, SELF-CHECK. Keep the artifact under 900 words. Any artifact you claim MUST appear literally and completely in your response; describing an omitted artifact scores zero. TOOL CONTRACT: if you call shell, its arguments object MUST contain a non-empty string field named cmd, for example {{\"cmd\":\"date -u\"}}. After any tool error, change the call; never repeat identical invalid arguments."
+        director=decide(cycle_records,len(scenarios)); scenario_index=director["selected_scenario"]; scenario=scenarios[scenario_index]
+        director_record={"at":now(),"type":"director_decision","cycle":idx,**director}; append_jsonl(run/"director-decisions.jsonl",director_record); append_jsonl(ledger,director_record)
+        prompt=f"MISSION: {args.mission[:1200]}\nCYCLE {idx}\nDIRECTOR TARGET: {director['target_capability']}\nDIRECTOR REASON: {director['reason']}\nSCENARIO: {scenario}\nPRIOR EVIDENCE:\n{prior[-5000:]}\n\nState a falsifiable hypothesis, perform the bounded exercise using tools when relevant, and return HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, UNCERTAINTIES, SELF-CHECK. Keep the artifact under 900 words. Any artifact you claim MUST appear literally and completely in your response; describing an omitted artifact scores zero. TOOL CONTRACT: if you call shell, its arguments object MUST contain a non-empty string field named cmd, for example {{\"cmd\":\"date -u\"}}. After any tool error, change the call; never repeat identical invalid arguments."
         try:
             artifact,q_ms=chat(os.environ.get("QWEN_GATEWAY","http://127.0.0.1:8001/v1/chat/completions"),[{"role":"system","content":SYSTEM},{"role":"user","content":prompt}],0.2,1200)
             critique_prompt=f"Audit this training artifact against {RUBRIC}. Compare to prior evidence. Penalize unsupported claims. Return a short critique followed by ONE strict JSON object with keys score (0-100 integer), correctness, transfer, self_repair, evidence_quality (each 0-100), metric_evidence (string), lesson (string), next_mutation (string), status (CONTINUE or STOP).\n\nARTIFACT:\n{artifact}"
             critique,g_ms=chat(os.environ.get("GEMMA_GATEWAY","http://127.0.0.1:8000/v1/chat/completions"),[{"role":"system","content":SYSTEM},{"role":"user","content":critique_prompt}],0,1000)
             verdict=extract_verdict(critique)
-            verification=verify_artifact((idx-1)%len(scenarios),artifact,profile)
+            verification=verify_artifact(scenario_index,artifact,profile)
             evaluator_score=measured_score(verdict)
             score=evaluator_score if verification["passed"] else 0
             scores.append(score); verdict["measured_score"]=score
             eligible,eligibility_reason=promotion_decision(verdict,score); promotions=[]
-            if pending and verification["passed"] and score>=90 and pending["scenario_index"] != (idx-1)%len(scenarios):
+            if pending and verification["passed"] and score>=90 and pending["scenario_index"] != scenario_index:
                 promoted={**pending,"promoted_at":now(),"validated_by":{"run_id":args.run_id,"cycle":idx,"artifact_sha256":sha(artifact),"score":score}}
                 append_jsonl(promoted_path,promoted); promotions.append(promoted["candidate_id"]); promoted_count+=1
             candidate=None
             if eligible:
-                candidate={"candidate_id":sha(f"{args.run_id}:{idx}:{verdict['lesson']}"),"created_at":now(),"run_id":args.run_id,"cycle":idx,"scenario_index":(idx-1)%len(scenarios),"score":score,"lesson":verdict["lesson"],"evidence":verdict["metric_evidence"],"artifact_sha256":sha(artifact)}
+                candidate={"candidate_id":sha(f"{args.run_id}:{idx}:{verdict['lesson']}"),"created_at":now(),"run_id":args.run_id,"cycle":idx,"scenario_index":scenario_index,"score":score,"lesson":verdict["lesson"],"evidence":verdict["metric_evidence"],"artifact_sha256":sha(artifact)}
                 append_jsonl(root/"memory-candidates.jsonl",candidate)
             pending=candidate
             memory_status="provisional" if candidate else "rejected"
-            record={"at":now(),"type":"cycle_complete","cycle":idx,"scenario":scenario,"artifact":artifact,"artifact_sha256":sha(artifact),"critique":critique,"verdict":verdict,"verification":verification,"evaluator_score":evaluator_score,"latency_ms":{"qwen":q_ms,"gemma":g_ms},"score_delta":scores[-1]-scores[-2] if len(scores)>1 else None,"memory":{"status":memory_status,"candidate_id":candidate["candidate_id"] if candidate else None,"promoted":False,"validated_prior":promotions,"reason":eligibility_reason}}
+            record={"at":now(),"type":"cycle_complete","cycle":idx,"scenario_index":scenario_index,"scenario":scenario,"director":director,"artifact":artifact,"artifact_sha256":sha(artifact),"critique":critique,"verdict":verdict,"verification":verification,"evaluator_score":evaluator_score,"latency_ms":{"qwen":q_ms,"gemma":g_ms},"score_delta":scores[-1]-scores[-2] if len(scores)>1 else None,"memory":{"status":memory_status,"candidate_id":candidate["candidate_id"] if candidate else None,"promoted":False,"validated_prior":promotions,"reason":eligibility_reason}}
             write_json_atomic(run/f"cycle-{idx:02d}.json",record); append_jsonl(ledger,record)
+            cycle_records.append(record)
             prior=json.dumps({"score":scores[-1],"score_delta":record["score_delta"],"artifact_sha256":sha(artifact),"verification":verification,"lesson":verdict.get("lesson","")[:800] if candidate else "not eligible","metric_evidence":verdict.get("metric_evidence","")[:800],"next_mutation":verdict.get("next_mutation","")[:800]})
             print(json.dumps({"cycle":idx,"score":scores[-1],"delta":record["score_delta"],"qwen_ms":q_ms,"gemma_ms":g_ms,"status":verdict.get("status")} ),flush=True)
             # A model cannot end training merely by saying STOP. Convergence

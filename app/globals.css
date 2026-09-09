@@ -267,6 +267,14 @@ input[type="range"] {
 .turn.gemma {
   border-left: 6px solid var(--rust);
 }
+.turn.director {
+  border-left: 6px solid #316b70;
+  background: #e7efea;
+}
+.director-body { padding: 14px 16px; }
+.director-body strong { font: 800 12px monospace; text-transform: uppercase; }
+.director-body p { margin: 7px 0; color: var(--muted); }
+.director-body small { font: 10px monospace; }
 .turnmeta {
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
