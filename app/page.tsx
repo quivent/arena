@@ -66,7 +66,7 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
-const navLabel: Record<Tab, string> = { projects: "Projects", discourse:"Debate", hive: "Hive", battle: "Training", gemma: "Gemma", qwen: "Qwen", research: "Research", proof: "Proof", system: "System" };
+const navLabel: Record<Tab, string> = { projects: "Work", discourse:"Debate", hive: "Training", battle: "Run", gemma: "Gemma", qwen: "Qwen", research: "Findings", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
   projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
   discourse: { index:"02", kicker:"HIVE DEBATE", title:"Choose the question.", accent:"Watch the models debate it live.", description:"Select a queued topic, start that exact debate, and follow every Gemma and Qwen turn in the stage." },
@@ -79,7 +79,7 @@ const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accen
   system: { index: "09", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
 };
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("projects");
+  const [tab, setTab] = useState<Tab>("discourse");
   const [mission, setMission] = useState(
     "Develop reliable autonomous tool use: plan, execute, verify, recover, and report without fabricating success.",
   );
@@ -270,7 +270,7 @@ export default function Home() {
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["projects", "discourse", "hive", "battle", "gemma", "qwen", "research", "proof", "system"] as Tab[]).map(
+          {(["projects", "discourse", "hive", "research", "gemma", "qwen"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -289,22 +289,10 @@ export default function Home() {
         </div>
       </header>
 
-      <section className="hero">
-        <span className="hero-index">{tabMeta[tab].index}</span>
-        <div className="hero-copy">
-          <p className="eyebrow">{tabMeta[tab].kicker}</p>
-          <h2>{tabMeta[tab].title}<br /><em>{tabMeta[tab].accent}</em></h2>
-          <p className="lede">{tabMeta[tab].description}</p>
-        </div>
-        <div className="metric">
-          <span>LATEST SCORE</span>
-            <strong>{scores.at(-1) ?? "—"}</strong>
-          <small>
-            {evidence.latest
-              ? `${evidence.latest.cycles} cycles · Δ ${evidence.latest.net_delta >= 0 ? "+" : ""}${evidence.latest.net_delta}`
-              : "awaiting durable evidence"}
-          </small>
-        </div>
+      <section className="context-bar">
+        <div><p className="eyebrow">{tabMeta[tab].kicker}</p><h2>{navLabel[tab]}</h2></div>
+        <p>{tabMeta[tab].description}</p>
+        <div className="context-state"><i className={health?.gemma&&health?.qwen?"online":""}/>{running?"MODELS WORKING":health?.gemma&&health?.qwen?"MODELS READY":"MODELS OFFLINE"}</div>
       </section>
 
       {tab === "discourse" && (

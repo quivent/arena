@@ -61,6 +61,12 @@ h2 em { color: var(--signal); font-style: normal; font-weight: 470; }
 .metric { display: flex; flex-direction: column; padding-left: 22px; border-left: 1px solid var(--line); }
 .metric span, .metric small { color: var(--muted); font: 600 9px ui-monospace, monospace; letter-spacing: .1em; }
 .metric strong { margin: 12px 0 8px; color: var(--ink); font: 440 54px/1 ui-sans-serif, sans-serif; letter-spacing: -.06em; }
+.context-bar { width: min(1240px,calc(100% - 64px)); min-height: 108px; margin: 0 auto; display: grid; grid-template-columns: 180px minmax(0,1fr) auto; gap: 32px; align-items: center; border-bottom: 1px solid var(--line); }
+.context-bar h2 { margin: 0; font-size: 32px; letter-spacing: -.045em; }
+.context-bar > p { max-width: 650px; color: var(--muted); line-height: 1.55; }
+.context-state { color: var(--muted); font: 600 9px ui-monospace,monospace; letter-spacing: .08em; }
+.context-state i { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--bad); }
+.context-state i.online { background: var(--good); }
 
 .workspace, .panel { width: min(1240px, calc(100% - 64px)); margin: 0 auto; }
 .workspace { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 610px; }
@@ -96,7 +102,7 @@ input[type="range"] { width: 100%; margin: 5px 0 34px; accent-color: var(--signa
 .brief-foot { padding: 52px 0; }
 .brief-foot h3 { max-width: 850px; margin: 12px 0 20px; font-size: clamp(25px, 3vw, 40px); font-weight: 470; line-height: 1.12; letter-spacing: -.04em; }
 
-.panel { padding: 52px 0 72px; flex: 1; }
+.panel { padding: 30px 0 72px; flex: 1; }
 .panel h3, .empty h3 { margin: 4px 0; font-size: 30px; font-weight: 480; letter-spacing: -.04em; }
 .empty { min-height: 360px; display: grid; place-content: center; text-align: center; padding: 50px; }
 .empty p { max-width: 440px; color: var(--muted); line-height: 1.55; }
@@ -258,6 +264,8 @@ footer { display: flex; gap: 34px; margin-top: auto; padding: 18px 32px; border-
   nav button { min-height: 40px; flex: 0 0 auto; }
   .hero, .workspace, .panel { width: min(100% - 36px, 1240px); }
   .hero { grid-template-columns: 24px minmax(0, 1fr); padding-block: 66px 46px; }
+  .context-bar { width: min(100% - 36px,1240px); grid-template-columns: 1fr auto; padding: 22px 0; }
+  .context-bar > p { grid-column: 1 / -1; margin: 0; }
   .metric { display: none; }
   .workspace { grid-template-columns: 1fr; }
   .projects-panel { grid-template-columns: 1fr; }
@@ -284,6 +292,8 @@ footer { display: flex; gap: 34px; margin-top: auto; padding: 18px 32px; border-
   .discourse-stage { padding-left: 0; }
   .presence > span { display: none; }
   .hero { grid-template-columns: 1fr; }
+  .context-bar { grid-template-columns: 1fr; }
+  .context-state { justify-self: start; }
   .hero-index { display: none; }
   h2 { font-size: 42px; }
   .protocol-map, .scorecard, .system-grid { grid-template-columns: 1fr; }
