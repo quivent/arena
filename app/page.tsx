@@ -8,7 +8,8 @@ type Finding = { source: string; score: number; title: string; lesson: string; e
 type ProjectRun = { run_id: string; mode: string; objective: string; status: string; steps: number; chain_head?: string; final_artifact?: string; content_verified: boolean };
 type ArenaProject = { id: string; title: string; created_at: string; latest?: ProjectRun | null };
 type DiscourseConfig = { frequency:string; depth:string; breadth:string; models:string; formation:string; agentic:string; paused:boolean; next_due?:string|null };
-type DiscourseTopic = { id:string; title:string; question:string; why:string; track?:string; status:string; created_at:string; steps?:number; final_artifact?:string; content_verified:boolean; configuration?:Partial<DiscourseConfig> };
+type DiscourseTurn = { step:number; role:string; output:string; latency_ms:number; chain_hash:string };
+type DiscourseTopic = { id:string; title:string; question:string; why:string; track?:string; status:string; created_at:string; steps?:number; current_step?:number|null; current_role?:string|null; turns?:DiscourseTurn[]; final_artifact?:string; content_verified:boolean; configuration?:Partial<DiscourseConfig> };
 type DirectorDecision = { target_capability: string; reason: string; authority: string; evidence_sha256: string; verifier_version: string; selected_scenario: number; advisor: { mode: string; status: string; model?: string | null } };
 type CycleRecord = { cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
@@ -106,6 +107,7 @@ export default function Home() {
   const [discourseConfig,setDiscourseConfig]=useState<DiscourseConfig>({frequency:"manual",depth:"standard",breadth:"balanced",models:"both",formation:"dialectic",agentic:"off",paused:false,next_due:null});
   const [discourseQueue,setDiscourseQueue]=useState<DiscourseTopic[]>([]);
   const [discourseStatus,setDiscourseStatus]=useState("ready");
+  const [selectedTopic,setSelectedTopic]=useState("");
 
   useEffect(() => {
     const remembered=sessionStorage.getItem("arena.operator-key");
@@ -141,7 +143,7 @@ export default function Home() {
         })
         .catch(() => {});
       fetch("/api/projects").then((r) => r.json()).then((data) => { if (alive && Array.isArray(data.projects)) { setProjects(data.projects); setSelectedProject((current) => current || data.projects[0]?.id || ""); } }).catch(() => {});
-      fetch("/api/discourse").then((r)=>r.json()).then((data)=>{if(alive&&data.config&&Array.isArray(data.queue)){setDiscourseConfig(data.config);setDiscourseQueue(data.queue);}}).catch(()=>{});
+      fetch("/api/discourse").then((r)=>r.json()).then((data)=>{if(alive&&data.config&&Array.isArray(data.queue)){setDiscourseConfig(data.config);setDiscourseQueue(data.queue);setSelectedTopic((current)=>current||data.queue.find((x:DiscourseTopic)=>x.status==="running")?.id||data.queue[0]?.id||"");}}).catch(()=>{});
     };
     load();
     const timer = setInterval(load, 5000);
@@ -218,9 +220,9 @@ export default function Home() {
     if(!response.ok){setProjectStatus(await response.text());return;} setProjectStatus("accepted · models working");
   }
 
-  async function discourse(action:"configure"|"generate"|"run-next",patch:Partial<DiscourseConfig>={}) {
+  async function discourse(action:"configure"|"generate"|"run-next"|"run-topic",patch:Partial<DiscourseConfig>={}) {
     if(!controlAvailable)return;setDiscourseStatus(action==="configure"?"saving":action==="generate"?"generating topics":"starting discourse");
-    const response=await fetch("/api/discourse",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action,...patch})});
+    const response=await fetch("/api/discourse",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action,...patch,...(action==="run-topic"?{topic_id:selectedTopic}:{})})});
     if(!response.ok){setDiscourseStatus(await response.text());return;} if(action==="configure")setDiscourseConfig((current)=>({...current,...patch}));setDiscourseStatus(action==="configure"?"saved":"accepted · hive working");
   }
   function tuneDiscourse(patch:Partial<DiscourseConfig>){const adjusted={...patch};if(patch.models&&patch.models!=="both"&&!['solo','parallel'].includes(discourseConfig.formation))adjusted.formation="solo";void discourse("configure",adjusted);}
@@ -248,7 +250,8 @@ export default function Home() {
     URL.revokeObjectURL(anchor.href);
   }
 
-  if(accessState!=="authorized")return <main className="access-page"><div className="access-mark">H</div><form onSubmit={enterArena}><p className="eyebrow">ARENA / PRIVATE STUDIO</p><h1>Enter.</h1><input autoFocus type="password" aria-label="Arena access key" value={accessDraft} onChange={(e)=>setAccessDraft(e.target.value)} disabled={accessState==="checking"} autoComplete="off" data-lpignore="true" placeholder=""/>{accessError&&<p>Access not recognized.</p>}</form><span>{accessState==="checking"?"VERIFYING SESSION":"PRESS RETURN"}</span></main>;
+  if(accessState==="checking")return <main className="access-check" aria-label="Restoring Arena session"/>;
+  if(accessState==="locked")return <main className="access-page"><div className="access-mark">H</div><form onSubmit={enterArena}><p className="eyebrow">ARENA / PRIVATE STUDIO</p><h1>Enter.</h1><input autoFocus type="password" aria-label="Arena access key" value={accessDraft} onChange={(e)=>setAccessDraft(e.target.value)} autoComplete="off" data-lpignore="true" placeholder=""/>{accessError&&<p>Access not recognized.</p>}</form><span>PRESS RETURN</span></main>;
 
   return (
     <main>
@@ -296,12 +299,6 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="launch-rail" aria-label="Start work">
-        <button onClick={() => setTab("projects")}><span>01</span><b>New Project</b><small>Research · consensus · algorithms</small></button>
-        <button onClick={() => setTab("hive")}><span>02</span><b>Train Governors</b><small>Measured evolution in Council</small></button>
-        <button onClick={() => setTab("discourse")}><span>03</span><b>Open Discourse</b><small>Queue · cadence · formations</small></button>
-      </section>
-
       {tab === "discourse" && (
         <section className="panel discourse-panel">
           <aside className="discourse-tuner">
@@ -316,10 +313,10 @@ export default function Home() {
             <button className="secondary" onClick={()=>tuneDiscourse({paused:!discourseConfig.paused})}>{discourseConfig.paused?"RESUME CADENCE":"PAUSE CADENCE"}</button>
           </aside>
           <div className="discourse-queue">
-            <div className="queue-actions"><div><p className="eyebrow">TOPIC QUEUE</p><h3>{discourseQueue.filter(x=>x.status==="queued").length} waiting · {discourseQueue.filter(x=>x.status==="completed").length} complete</h3><small>{discourseConfig.frequency==="manual"?"Manual cadence":discourseConfig.next_due?`Next due ${new Date(discourseConfig.next_due).toLocaleString()}`:"Scheduler will establish the next cadence"}</small></div><div><button onClick={()=>discourse("generate")} disabled={!controlAvailable||discourseConfig.paused}>GENERATE TOPICS</button><button className="primary" onClick={()=>discourse("run-next")} disabled={!controlAvailable||discourseConfig.paused||!discourseQueue.some(x=>x.status==="queued")}>RUN NEXT</button></div></div>
+            <div className="queue-actions"><div><p className="eyebrow">TOPIC QUEUE</p><h3>{discourseQueue.filter(x=>x.status==="queued").length} waiting · {discourseQueue.filter(x=>x.status==="completed").length} complete</h3><small>{discourseConfig.frequency==="manual"?"Manual cadence":discourseConfig.next_due?`Next due ${new Date(discourseConfig.next_due).toLocaleString()}`:"Scheduler will establish the next cadence"}</small></div><div><button className="primary" onClick={()=>discourse("generate")} disabled={!controlAvailable||discourseConfig.paused}>GENERATE TOPICS</button><button onClick={()=>discourse("run-next")} disabled={!controlAvailable||discourseConfig.paused||!discourseQueue.some(x=>x.status==="queued")}>RUN OLDEST</button></div></div>
             {!controlAvailable&&<button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
             <p className="project-state">{discourseStatus}</p>
-            <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Ask the Hive to generate discourse, tool studies, protocols, and evidence-backed advancements.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><article key={topic.id}><div><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b>{topic.status}</b></div><h3>{topic.title}</h3><p>{topic.question}</p><small>{topic.why}</small>{topic.configuration&&<div className="topic-formation">{topic.configuration.models} · {topic.configuration.formation} · {topic.configuration.depth} · {topic.configuration.agentic}</div>}{topic.final_artifact&&<details><summary>READ DISCOURSE</summary><ReadableArtifact content={topic.final_artifact}/></details>}</article>)}</div>
+            <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Ask the Hive to generate discourse, tool studies, protocols, and evidence-backed advancements.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><article className={selectedTopic===topic.id?"selected":""} onClick={()=>setSelectedTopic(topic.id)} key={topic.id}><div><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b className={topic.status==="running"?"live":""}>{topic.status}</b></div><h3>{topic.title}</h3><p>{topic.question}</p>{selectedTopic===topic.id&&<div className="topic-detail"><small>{topic.why}</small>{topic.configuration&&<div className="topic-formation">{topic.configuration.models} · {topic.configuration.formation} · {topic.configuration.depth} · {topic.configuration.agentic}</div>}{topic.status==="queued"&&<button className="primary start-topic" onClick={(event)=>{event.stopPropagation();void discourse("run-topic");}}>START THIS DISCOURSE</button>}{topic.status==="running"&&<div className="live-action"><i/>LIVE · {topic.current_role?`${topic.current_role.toUpperCase()} IS WORKING ON TURN ${topic.current_step}`:`${topic.steps||0} TURNS COMPLETE`}</div>}{topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}{topic.final_artifact&&<details open><summary>FINAL SYNTHESIS</summary><ReadableArtifact content={topic.final_artifact}/></details>}</div>}</article>)}</div>
           </div>
         </section>
       )}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { arenaRoot, studioToken } from "../local-config";
@@ -12,7 +12,8 @@ async function load<T>(file:string,fallback:T):Promise<T>{try{return JSON.parse(
 async function atomic(file:string,value:unknown){const temporary=file+`.${process.pid}.tmp`;await writeFile(temporary,JSON.stringify(value,null,2)+"\n",{mode:0o600});await rename(temporary,file);}
 function sameOrigin(req:NextRequest){const origin=req.headers.get("origin");if(!origin)return true;try{return new URL(origin).host===req.headers.get("host");}catch{return false;}}
 async function authorized(req:NextRequest){const expected=await studioToken(),supplied=req.headers.get("authorization")?.replace(/^Bearer\s+/i,"");if(!expected||!supplied)return false;const a=Buffer.from(expected),b=Buffer.from(supplied);return a.length===b.length&&timingSafeEqual(a,b);}
-function launch(action:"generate"|"run-next"){const child=spawn("python3",[path.join(process.cwd(),"orchestrator","discourse_runner.py"),"--action",action],{cwd:process.cwd(),env:process.env,detached:true,stdio:"ignore"});child.unref();}
+function launch(action:"generate"|"run-next"|"run-topic",topic?:string,reservation?:string){const args=[path.join(process.cwd(),"orchestrator","discourse_runner.py"),"--action",action];if(topic)args.push("--topic",topic);const child=spawn("python3",args,{cwd:process.cwd(),env:process.env,detached:true,stdio:"ignore"});if(reservation){const clear=()=>{void unlink(reservation).catch(()=>{});};child.once("exit",clear);child.once("error",clear);}child.unref();}
+async function reserveRun(){const file=path.join(root,"run-active.json");const create=async()=>{await writeFile(file,JSON.stringify({started_at:new Date().toISOString()})+"\n",{flag:"wx",mode:0o600});return file;};try{return await create();}catch{try{if(Date.now()-(await stat(file)).mtimeMs>30*60*1000){await unlink(file);return await create();}}catch{}return null;}}
 
 export async function GET(){await mkdir(path.join(root,"runs"),{recursive:true,mode:0o700});const config={...defaults,...await load(path.join(root,"config.json"),{})};const queue=await load<unknown[]>(path.join(root,"queue.json"),[]);return NextResponse.json({config,queue},{headers:{"cache-control":"no-store"}});}
 export async function POST(req:NextRequest){
@@ -26,6 +27,7 @@ export async function POST(req:NextRequest){
     await atomic(path.join(root,"config.json"),current);return NextResponse.json({config:current});
   }
   if(body.action==="generate"){launch("generate");return NextResponse.json({accepted:true},{status:202});}
-  if(body.action==="run-next"){launch("run-next");return NextResponse.json({accepted:true},{status:202});}
+  if(body.action==="run-next"){const queue=await load<Array<{status:string}>>(path.join(root,"queue.json"),[]);if(queue.some(x=>x.status==="running"))return new NextResponse("a discourse is already running",{status:409});const reservation=await reserveRun();if(!reservation)return new NextResponse("a discourse is already starting",{status:409});launch("run-next",undefined,reservation);return NextResponse.json({accepted:true},{status:202});}
+  if(body.action==="run-topic"){if(typeof body.topic_id!=="string"||!/^[a-f0-9]{24}$/.test(body.topic_id))return new NextResponse("invalid topic id",{status:400});const queue=await load<Array<{id:string;status:string}>>(path.join(root,"queue.json"),[]);const topic=queue.find(x=>x.id===body.topic_id);if(!topic)return new NextResponse("topic not found",{status:404});if(topic.status!=="queued")return new NextResponse("topic is not queued",{status:409});if(queue.some(x=>x.status==="running"))return new NextResponse("a discourse is already running",{status:409});const reservation=await reserveRun();if(!reservation)return new NextResponse("a discourse is already starting",{status:409});launch("run-topic",body.topic_id,reservation);return NextResponse.json({accepted:true},{status:202});}
   return new NextResponse("invalid action",{status:400});
 }

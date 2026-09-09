@@ -63,14 +63,15 @@ def generate(root,config,queue):
         if len(added)>=count:break
     atomic(root/"queue.json",queue); return added
 
-def run_next(root,config,queue):
-    item=next((x for x in queue if x["status"]=="queued"),None)
+def run_next(root,config,queue,topic_id=None):
+    item=next((x for x in queue if x["status"]=="queued" and (topic_id is None or x["id"]==topic_id)),None)
     if not item:return None
-    snapshot={key:config[key] for key in ("depth","breadth","models","formation","agentic")}; item.update({"status":"running","started_at":now(),"configuration":snapshot}); atomic(root/"queue.json",queue)
+    snapshot={key:config[key] for key in ("depth","breadth","models","formation","agentic")}; item.update({"status":"running","started_at":now(),"configuration":snapshot,"steps":0,"turns":[]}); atomic(root/"queue.json",queue)
     run=root/"runs"/item["id"]; run.mkdir(parents=True,exist_ok=False); receipts=run/"receipts.jsonl"; previous="0"*64; context=[]
     try:
         roles=roles_for(config)
         for index,role in enumerate(roles,1):
+            item["current_step"]=index;item["current_role"]=role;atomic(root/"queue.json",queue)
             instruction="Develop the position" if index==1 else ("Critique and challenge the prior positions" if role=="gemma" else "Synthesize, repair, and advance the discourse")
             prompt=f"TOPIC: {item['title']}\nQUESTION: {item['question']}\nWHY: {item['why']}\nFORMATION: {config['formation']}\nSTEP {index}/{len(roles)}: {instruction}.\nPRIOR:\n"+("\n\n".join(context)[-18000:] or "None")
             output,latency=chat(role,prompt,config["agentic"]=="governed")
@@ -78,13 +79,15 @@ def run_next(root,config,queue):
             record["chain_hash"]=hashlib.sha256(json.dumps(record,sort_keys=True,separators=(",",":")).encode()).hexdigest(); previous=record["chain_hash"]
             with receipts.open("a") as f:f.write(json.dumps(record,sort_keys=True)+"\n");f.flush();os.fsync(f.fileno())
             context.append(role.upper()+":\n"+output)
-        summary={"status":"completed","completed_at":now(),"steps":len(roles),"chain_head":previous,"final_artifact":context[-1].split(":\n",1)[1],"content_verified":False,"configuration":snapshot}
+            item["steps"]=index;item["chain_head"]=previous;item["turns"].append({"step":index,"role":role,"output":output,"latency_ms":latency,"chain_hash":previous});atomic(root/"queue.json",queue)
+        summary={"status":"completed","completed_at":now(),"steps":len(roles),"chain_head":previous,"final_artifact":context[-1].split(":\n",1)[1],"content_verified":False,"configuration":snapshot,"current_step":None,"current_role":None}
         item.update(summary); config={**DEFAULT,**load(root/"config.json",DEFAULT)}; config["last_run_at"]=summary["completed_at"]; schedule(config)
-    except Exception as exc:item.update({"status":"failed","completed_at":now(),"error":type(exc).__name__,"content_verified":False})
+    except Exception as exc:item.update({"status":"failed","completed_at":now(),"error":type(exc).__name__,"content_verified":False,"current_step":None,"current_role":None})
     atomic(run/"summary.json",item); atomic(root/"queue.json",queue); atomic(root/"config.json",config); return item
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--action",choices=("generate","run-next","tick"),required=True);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--action",choices=("generate","run-next","run-topic","tick"),required=True);p.add_argument("--topic");args=p.parse_args()
+    if args.action=="run-topic" and (not args.topic or not re.fullmatch(r"[a-f0-9]{24}",args.topic)):raise SystemExit("run-topic requires a valid topic id")
     root=Path(os.environ.get("ARENA_DATA_DIR",".arena-state")).expanduser()/"hive"/"discourse";root.mkdir(parents=True,exist_ok=True);(root/"runs").mkdir(exist_ok=True)
     with (root/"runner.lock").open("a+") as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -93,6 +96,7 @@ def main():
         if config["paused"]:return
         if args.action=="generate":generate(root,config,queue)
         elif args.action=="run-next":run_next(root,config,queue)
+        elif args.action=="run-topic":run_next(root,config,queue,args.topic)
         else:
             due=config["frequency"]!="manual" and (not config.get("next_due") or config["next_due"]<=now())
             if due:
