@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-type Tab = "hive" | "battle" | "gemma" | "qwen" | "evidence" | "system";
+type Tab = "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
 type ChatMessage = { role: "user" | "assistant"; content: string };
+type Finding = { source: string; score: number; title: string; lesson: string; evidence: string };
 type DirectorDecision = { target_capability: string; reason: string; authority: string; evidence_sha256: string; verifier_version: string; selected_scenario: number; advisor: { mode: string; status: string; model?: string | null } };
 type CycleRecord = { cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
@@ -36,6 +37,7 @@ type Evidence = {
   aggregate: Aggregate | null;
   snapshot?: boolean;
   cycle_records?: CycleRecord[];
+  feedback?: Finding[];
 };
 type Health = {
   control: boolean;
@@ -59,6 +61,15 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
+const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
+  hive: { index: "01", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
+  battle: { index: "02", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
+  gemma: { index: "03", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
+  qwen: { index: "04", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
+  research: { index: "05", kicker: "COUNCIL RESEARCH", title: "Turn conflict into knowledge.", accent: "Findings converge—or remain contested.", description: "Review model discoveries, evidence-backed consensus, unresolved disagreements, and the lessons promoted into Council." },
+  proof: { index: "06", kicker: "TRAINING LEDGER", title: "Growth must leave a trace.", accent: "No claim outranks its proof.", description: "Inspect trajectories, robustness, training artifacts, failure density, and the provenance of every score." },
+  system: { index: "07", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
+};
 export default function Home() {
   const [tab, setTab] = useState<Tab>("hive");
   const [mission, setMission] = useState(
@@ -79,6 +90,8 @@ export default function Home() {
 
   useEffect(() => {
     let alive = true;
+    const rememberedKey = sessionStorage.getItem("arena.operator-key");
+    if (rememberedKey) setAccessKey(rememberedKey);
     const load = () => {
       fetch("/api/runs")
         .then((r) => (r.ok ? r.json() : null))
@@ -111,6 +124,12 @@ export default function Home() {
       clearInterval(timer);
     };
   }, []);
+
+  function updateAccessKey(value: string) {
+    setAccessKey(value);
+    if (value) sessionStorage.setItem("arena.operator-key", value);
+    else sessionStorage.removeItem("arena.operator-key");
+  }
 
   const scores = evidence.latest?.scores || [];
   const controlAvailable = evidence.snapshot === false && health?.control === true && Boolean(accessKey);
@@ -192,44 +211,35 @@ export default function Home() {
       <header>
         <div className="mark">H</div>
         <div>
-          <p className="eyebrow">COUNCIL / HIVE</p>
+          <p className="eyebrow">COUNCIL RESEARCH</p>
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["hive", "battle", "gemma", "qwen", "evidence", "system"] as Tab[]).map(
+          {(["hive", "battle", "gemma", "qwen", "research", "proof", "system"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
                 className={tab === item ? "active" : ""}
                 onClick={() => setTab(item)}
               >
-                {item}
+                <span>{tabMeta[item].index}</span>{item}
               </button>
             ),
           )}
         </nav>
-        <div className={`health ${controlAvailable ? "" : "offline"}`}>
-          <i />{" "}
-          {status !== "ready"
-            ? status.toUpperCase()
-            : controlAvailable
-              ? "CONTROL READY"
-              : "SNAPSHOT · ORIGIN UNVERIFIED"}
+        <div className="presence">
+          <span><i className={health?.gemma ? "online" : ""} />G</span>
+          <span><i className={health?.qwen ? "online" : ""} />Q</span>
+          <div className={`health ${controlAvailable ? "" : "offline"}`}><i />{status !== "ready" ? status.toUpperCase() : controlAvailable ? "CONTROL" : "OBSERVE"}</div>
         </div>
       </header>
 
       <section className="hero">
-        <div>
-          <p className="eyebrow">MEASURED AUTONOMY LAB</p>
-          <h2>
-            Train a capability.
-            <br />
-            <em>Watch it evolve.</em>
-          </h2>
-          <p className="lede">
-            Architect acts. Governor measures. Council remembers. A constrained
-            Director selects each round, and every round must earn the next.
-          </p>
+        <span className="hero-index">{tabMeta[tab].index}</span>
+        <div className="hero-copy">
+          <p className="eyebrow">{tabMeta[tab].kicker}</p>
+          <h2>{tabMeta[tab].title}<br /><em>{tabMeta[tab].accent}</em></h2>
+          <p className="lede">{tabMeta[tab].description}</p>
         </div>
         <div className="metric">
           <span>LATEST SCORE</span>
@@ -270,8 +280,8 @@ export default function Home() {
               data-1p-ignore="true"
               data-form-type="other"
               value={accessKey}
-              onChange={(e) => setAccessKey(e.target.value)}
-              placeholder="kept in browser memory only"
+              onChange={(e) => updateAccessKey(e.target.value)}
+              placeholder="retained for this browser session"
             />
             <div className="rubric">
               <label>MEASUREMENT RUBRIC</label>
@@ -327,7 +337,7 @@ export default function Home() {
 
       {tab === "battle" && (
         <section className="panel battle-panel">
-          <div className="battle-head"><div><p className="eyebrow">LIVE ADVERSARIAL TRAINING</p><h3>Battle chamber</h3></div><div className="battle-score"><span>LAST VERDICT</span><b>{scores.at(-1) ?? "—"}</b></div></div>
+          <div className="battle-head"><div><p className="eyebrow">LIVE ADVERSARIAL TRAINING</p><h3>QWEN <span>×</span> GEMMA</h3></div><div className="battle-score"><span>LAST VERDICT</span><b>{scores.at(-1) ?? "—"}</b></div></div>
           {!evidence.cycle_records?.length ? <div className="empty"><div className="orb">◎</div><h3>No bout recorded.</h3><p>Launch a Hive mission to produce the first measured exchange.</p></div> : (
             <div className="turns">
               {evidence.cycle_records.map((record) => (
@@ -348,14 +358,28 @@ export default function Home() {
         <section className={`panel model-lab ${tab}`}>
           <div className="model-header"><div><p className="eyebrow">DIRECT RESEARCH CHANNEL</p><h3>{tab === "gemma" ? "Gemma / Governor" : "Qwen / Architect"}</h3><p>{tab === "gemma" ? "Adversarial critique, calibration, and evidence review." : "Planning, synthesis, execution, and artifact construction."}</p></div><span className={health?.[tab] ? "online" : ""}>{health?.[tab] ? "ONLINE" : "OFFLINE"}</span></div>
           <div className="chat-well">
-            {!chat[tab].length && <div className="chat-empty"><b>OPEN CHANNEL</b><p>Ask a research question, inspect a hypothesis, or develop the next bounded experiment.</p></div>}
+            {!chat[tab].length && <div className="chat-empty"><b>{controlAvailable ? "OPEN CHANNEL" : "CHANNEL LOCKED"}</b><p>{controlAvailable ? "Ask a research question, inspect a hypothesis, or develop the next bounded experiment." : "Enter the operator key in Hive mission control to activate direct inference."}</p>{controlAvailable ? <div className="prompt-grid">{(tab === "gemma" ? ["Attack this hypothesis", "Design a harder verifier", "Find hidden assumptions"] : ["Plan a bounded experiment", "Build a test artifact", "Propose the next mutation"]).map((prompt) => <button key={prompt} onClick={() => setChatInput((current) => ({ ...current, [tab]: prompt }))}>{prompt}</button>)}</div> : <button className="unlock" onClick={() => setTab("hive")}>GO TO MISSION CONTROL</button>}</div>}
             {chat[tab].map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span>{message.role === "user" ? "YOU" : tab.toUpperCase()}</span><p>{message.content}</p></div>)}
           </div>
           <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); sendChat(tab); }}><textarea value={chatInput[tab]} onChange={(event) => setChatInput((current) => ({ ...current, [tab]: event.target.value }))} placeholder={controlAvailable ? `Send a bounded inquiry to ${tab}…` : "Enter operator key in Hive to open this channel"} disabled={!controlAvailable || chatBusy === tab}/><button type="submit" disabled={!controlAvailable || Boolean(chatBusy) || !chatInput[tab].trim()}>{chatBusy === tab ? "THINKING" : "TRANSMIT"}</button></form>
         </section>
       )}
 
-      {tab === "evidence" && (
+      {tab === "research" && (
+        <section className="panel research-panel">
+          <div className="consensus-banner">
+            <div><p className="eyebrow">COUNCIL CONSENSUS</p><h3>{(evidence.aggregate?.unique_evidence_backed_lessons || 0) > 0 ? "Evidence-backed convergence" : "Consensus not yet earned"}</h3></div>
+            <div className="consensus-count"><b>{evidence.aggregate?.unique_evidence_backed_lessons ?? 0}</b><span>PROMOTED<br/>LESSONS</span></div>
+          </div>
+          <div className="research-grid">
+            {(evidence.feedback || []).map((finding) => <article key={finding.source}><div><span>{finding.source}</span><b>{finding.score}/100</b></div><h3>{finding.title}</h3><p>{finding.lesson}</p>{finding.evidence && <blockquote>{finding.evidence}</blockquote>}</article>)}
+            {!evidence.feedback?.length && <div className="empty"><div className="orb">∅</div><h3>No findings promoted.</h3><p>Research enters this archive only after it points to observable evidence.</p></div>}
+          </div>
+          <div className="consensus-protocol"><span>PROPOSE</span><i>→</i><span>ATTACK</span><i>→</i><span>VERIFY</span><i>→</i><span>TRANSFER</span><i>→</i><span>PROMOTE</span></div>
+        </section>
+      )}
+
+      {tab === "proof" && (
         <section className="panel">
           <div className="scorecard">
             <Stat label="Measured cycles" value={evidence.aggregate?.cycles} />
@@ -394,6 +418,11 @@ export default function Home() {
               <p>The preserved baseline counted lesson candidates before the strict score-and-evidence admission gate existed. It remains historical evidence, not a current promoted-memory count.</p>
             </div>
           )}
+          <div className="evidence-notes">
+            <div><span>TRANSFER</span><p>Scores must hold when the surface form changes—not only on the practiced prompt.</p></div>
+            <div><span>REPAIR</span><p>Recovery is measured after observable failure, never inferred from confident prose.</p></div>
+            <div><span>MEMORY</span><p>A lesson remains provisional until a later, distinct scenario validates it.</p></div>
+          </div>
         </section>
       )}
 

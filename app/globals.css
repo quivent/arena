@@ -85,13 +85,15 @@ nav button {
   color: var(--muted);
   border-radius: 8px;
 }
+nav button > span { margin-right: 7px; color: #667078; font-size: 8px; }
+nav button.active > span { color: var(--acid); }
 nav button.active {
   color: var(--ink);
   background: #262d20;
   box-shadow: inset 0 0 0 1px #44522f;
 }
 .health {
-  margin-left: auto;
+  margin-left: 0;
   font: 700 10px monospace;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -99,6 +101,10 @@ nav button.active {
   background: var(--well);
   color: var(--ink);
 }
+.presence { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+.presence > span { display: flex; align-items: center; gap: 5px; color: var(--muted); font: 700 9px ui-monospace, monospace; }
+.presence > span > i { width: 6px; height: 6px; border-radius: 50%; background: #3a3f45; }
+.presence > span > i.online { background: var(--acid); box-shadow: 0 0 9px #c7f65b66; }
 .health i {
   display: inline-block;
   width: 8px;
@@ -112,7 +118,7 @@ nav button.active {
 }
 .hero {
   display: grid;
-  grid-template-columns: 1fr 220px;
+  grid-template-columns: 70px 1fr 220px;
   gap: 40px;
   width: min(1420px, calc(100% - 48px));
   margin: 28px auto 16px;
@@ -122,6 +128,8 @@ nav button.active {
   background: linear-gradient(135deg, #14181c 0%, #101316 70%);
   overflow: hidden;
 }
+.hero-index { color: #3d444b; font: 600 48px/1 ui-monospace, monospace; letter-spacing: -.08em; }
+.hero-copy { min-width: 0; }
 h2 {
   font: 680 clamp(40px, 5vw, 68px)/0.96 ui-sans-serif, sans-serif;
   letter-spacing: -0.06em;
@@ -328,6 +336,7 @@ input[type="range"] {
 .battle-panel { padding: 0; overflow: hidden; }
 .battle-head { padding: 26px 30px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
 .battle-head h3 { margin: 4px 0 0; }
+.battle-head h3 span { color: var(--rust); padding: 0 8px; }
 .battle-score { display: flex; align-items: center; gap: 16px; }
 .battle-score span { color: var(--muted); font: 700 10px ui-monospace, monospace; }
 .battle-score b { color: var(--acid); font: 600 34px ui-monospace, monospace; }
@@ -388,6 +397,10 @@ input[type="range"] {
 .chat-well { flex: 1; min-height: 360px; max-height: 600px; overflow: auto; padding: 28px; display: flex; flex-direction: column; gap: 14px; background: var(--well); }
 .chat-empty { margin: auto; text-align: center; max-width: 440px; color: var(--muted); }
 .chat-empty b { color: var(--ink); font: 700 11px ui-monospace, monospace; letter-spacing: .15em; }
+.prompt-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
+.prompt-grid button, .unlock { border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--panel); padding: 10px 13px; }
+.prompt-grid button:hover { border-color: var(--acid); }
+.unlock { margin-top: 18px; color: var(--acid); }
 .chat-message { max-width: min(760px, 82%); padding: 15px 17px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .chat-message.user { align-self: flex-end; border-color: #4c5b32; }
 .chat-message span { color: var(--muted); font: 700 9px ui-monospace, monospace; letter-spacing: .12em; }
@@ -404,6 +417,24 @@ input[type="range"] {
   overflow: hidden;
   margin-bottom: 48px;
 }
+.consensus-banner { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+.consensus-banner h3 { margin: 6px 0 0; font-size: clamp(28px, 4vw, 52px); letter-spacing: -.045em; }
+.consensus-count { display: flex; align-items: center; gap: 12px; }
+.consensus-count b { color: var(--acid); font: 600 54px ui-monospace, monospace; }
+.consensus-count span { color: var(--muted); font: 700 9px/1.4 ui-monospace, monospace; letter-spacing: .1em; }
+.research-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 28px 0; }
+.research-grid article { padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--well); }
+.research-grid article > div { display: flex; justify-content: space-between; color: var(--muted); font: 700 9px ui-monospace, monospace; text-transform: uppercase; }
+.research-grid article > div b { color: var(--acid); }
+.research-grid article h3 { font: 650 24px/1.1 ui-sans-serif, sans-serif; margin: 34px 0 10px; letter-spacing: -.03em; }
+.research-grid article p { color: var(--muted); line-height: 1.55; }
+.research-grid blockquote { margin: 18px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); color: #c5cbd0; font: 12px/1.5 ui-monospace, monospace; }
+.consensus-protocol { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 17px 20px; border-radius: 12px; background: var(--acid); color: #11150d; font: 800 10px ui-monospace, monospace; letter-spacing: .08em; }
+.consensus-protocol i { font-style: normal; opacity: .4; }
+.evidence-notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 36px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.evidence-notes > div { padding: 20px; background: var(--well); }
+.evidence-notes span { color: var(--acid); font: 700 9px ui-monospace, monospace; letter-spacing: .12em; }
+.evidence-notes p { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .scorecard > div {
   padding: 24px;
   border-right: 1px solid var(--line);
@@ -538,6 +569,7 @@ footer {
   .hero {
     grid-template-columns: 1fr;
   }
+  .hero-index { font-size: 24px; }
   .metric {
     display: none;
   }
@@ -546,6 +578,9 @@ footer {
   }
   .hero, .workspace, .panel { width: min(100% - 24px, 1420px); }
   .protocol-map, .combat-grid { grid-template-columns: 1fr; }
+  .research-grid, .evidence-notes { grid-template-columns: 1fr; }
+  .consensus-banner { align-items: flex-start; flex-direction: column; }
+  .consensus-protocol { overflow-x: auto; justify-content: flex-start; }
   .chat-compose { grid-template-columns: 1fr; }
   .chat-compose button { min-height: 48px; }
   .chat-message { max-width: 94%; }
