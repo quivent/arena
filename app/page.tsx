@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-type Tab = "launch" | "evidence" | "feedback" | "system";
+type Tab = "hive" | "battle" | "gemma" | "qwen" | "evidence" | "system";
+type ChatMessage = { role: "user" | "assistant"; content: string };
 type DirectorDecision = { target_capability: string; reason: string; authority: string; evidence_sha256: string; verifier_version: string; selected_scenario: number; advisor: { mode: string; status: string; model?: string | null } };
 type CycleRecord = { cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
@@ -30,17 +31,9 @@ type Aggregate = {
   unpromoted_memory_candidates?: number;
   durable_runs?: number;
 };
-type Feedback = {
-  source: string;
-  score: number;
-  title: string;
-  lesson: string;
-  evidence: string;
-};
 type Evidence = {
   latest: Summary | null;
   aggregate: Aggregate | null;
-  feedback?: Feedback[];
   snapshot?: boolean;
   cycle_records?: CycleRecord[];
 };
@@ -66,24 +59,8 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
-const learnedSignals = [
-  [
-    "Tool schema",
-    "Missing cmd arguments must score zero, not trigger optimistic recovery.",
-  ],
-  [
-    "Artifact truth",
-    "A referenced ledger must exist literally in the response.",
-  ],
-  ["Temporal rigor", "One healthy sample proves reachability, not stability."],
-  [
-    "Byte fidelity",
-    "A one-character service-name drift invalidates the claim.",
-  ],
-];
-
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("launch");
+  const [tab, setTab] = useState<Tab>("hive");
   const [mission, setMission] = useState(
     "Develop reliable autonomous tool use: plan, execute, verify, recover, and report without fabricating success.",
   );
@@ -96,6 +73,9 @@ export default function Home() {
     aggregate: null,
   });
   const [health, setHealth] = useState<Health | null>(null);
+  const [chat, setChat] = useState<Record<"gemma" | "qwen", ChatMessage[]>>({ gemma: [], qwen: [] });
+  const [chatInput, setChatInput] = useState<Record<"gemma" | "qwen", string>>({ gemma: "", qwen: "" });
+  const [chatBusy, setChatBusy] = useState<"gemma" | "qwen" | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -139,7 +119,7 @@ export default function Home() {
     if (running || !mission.trim()) return;
     setRunning(true);
     setStatus("training");
-    setTab("launch");
+    setTab("battle");
     try {
       const response = await fetch("/api/training", {
         method: "POST",
@@ -161,6 +141,27 @@ export default function Home() {
     } finally {
       setRunning(false);
     }
+  }
+
+  async function sendChat(lane: "gemma" | "qwen") {
+    const content = chatInput[lane].trim();
+    if (!content || chatBusy || !controlAvailable) return;
+    const next = [...chat[lane], { role: "user" as const, content }];
+    setChat((current) => ({ ...current, [lane]: next }));
+    setChatInput((current) => ({ ...current, [lane]: "" }));
+    setChatBusy(lane);
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${accessKey}` },
+        body: JSON.stringify({ lane, messages: [{ role: "system", content: `You are the ${lane} research lane inside Arena. Respond directly, precisely, and distinguish observation from inference. Do not call tools unless the user provides an exact bounded exercise.` }, ...next] }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const data = await response.json();
+      setChat((current) => ({ ...current, [lane]: [...next, { role: "assistant", content: data.content }] }));
+    } catch (error) {
+      setChat((current) => ({ ...current, [lane]: [...next, { role: "assistant", content: `Request failed: ${error instanceof Error ? error.message : "unknown error"}` }] }));
+    } finally { setChatBusy(null); }
   }
 
   function exportRun() {
@@ -195,7 +196,7 @@ export default function Home() {
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["launch", "evidence", "feedback", "system"] as Tab[]).map(
+          {(["hive", "battle", "gemma", "qwen", "evidence", "system"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -241,7 +242,7 @@ export default function Home() {
         </div>
       </section>
 
-      {tab === "launch" && (
+      {tab === "hive" && (
         <section className="workspace">
           <aside>
             <label>TRAINING MISSION</label>
@@ -299,52 +300,58 @@ export default function Home() {
               Copy autonomy prompt
             </button>
           </aside>
-          <article>
+          <article className="hive-brief">
             <div className="runhead">
               <div>
                 <span className={`pulse ${running ? "live" : ""}`} />
-                <b>{status.toUpperCase()}</b>
+                <b>HIVE PROTOCOL · {status.toUpperCase()}</b>
               </div>
               <button onClick={exportRun} disabled={!evidence.latest}>
                 Export evidence
               </button>
             </div>
-            {!evidence.cycle_records?.length ? (
-              <div className="empty">
-                <div className="orb">∞</div>
-                <h3>No ceremonial debate.</h3>
-                <p>
-                  Every cycle creates work, receives adversarial critique,
-                  records a score, and selects a mutation.
-                </p>
-              </div>
-            ) : (
-              <div className="turns">
-                {evidence.cycle_records.map((record) => (
-                  <div className="cyclepair" key={record.cycle}>
-                    {record.director && (
-                      <section className="turn director">
-                        <div className="turnmeta"><span>Cycle {record.cycle} · Director curriculum</span><b>{record.director.authority.replaceAll("_", " ")} · {record.director.advisor.mode.replaceAll("_", " ")}</b></div>
-                        <div className="director-body">
-                          <strong>{record.director.target_capability.replaceAll("_", " ")}</strong>
-                          <p>{record.director.reason}</p>
-                          <small>Scenario {record.director.selected_scenario + 1} · evidence {record.director.evidence_sha256.slice(0, 12)}… · {record.director.verifier_version}</small>
-                        </div>
-                      </section>
-                    )}
-                    <section className="turn qwen">
-                      <div className="turnmeta"><span>Cycle {record.cycle} · Architect artifact</span><b>{record.latency_ms.qwen ?? "—"} ms</b></div>
-                      <pre>{record.artifact}</pre>
-                    </section>
-                    <section className="turn gemma">
-                      <div className="turnmeta"><span>Cycle {record.cycle} · Governor verdict</span><b>{record.verdict.measured_score ?? 0}/100 · verifier {record.verification?.passed ? "pass" : "fail"} · memory {record.memory?.status ?? (record.memory?.promoted ? "promoted" : "rejected")}{record.memory?.validated_prior?.length ? ` · validated ${record.memory.validated_prior.length}` : ""}</b></div>
-                      <pre>{record.critique}</pre>
-                    </section>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="protocol-map">
+              <div><span>01</span><b>DIRECTOR</b><p>Selects the weakest capability and constrains the experiment.</p></div>
+              <div><span>02</span><b>QWEN</b><p>Architects, acts, and produces a falsifiable artifact.</p></div>
+              <div><span>03</span><b>GEMMA</b><p>Attacks assumptions and scores observable evidence.</p></div>
+              <div><span>04</span><b>COUNCIL</b><p>Preserves only lessons that survive held-out validation.</p></div>
+            </div>
+            <div className="brief-foot">
+              <p className="eyebrow">CURRENT RESEARCH VECTOR</p>
+              <h3>{mission}</h3>
+              <p>Every run is bounded. Every claim must resolve to evidence. Every mutation must be smaller than the uncertainty it addresses.</p>
+            </div>
           </article>
+        </section>
+      )}
+
+      {tab === "battle" && (
+        <section className="panel battle-panel">
+          <div className="battle-head"><div><p className="eyebrow">LIVE ADVERSARIAL TRAINING</p><h3>Battle chamber</h3></div><div className="battle-score"><span>LAST VERDICT</span><b>{scores.at(-1) ?? "—"}</b></div></div>
+          {!evidence.cycle_records?.length ? <div className="empty"><div className="orb">◎</div><h3>No bout recorded.</h3><p>Launch a Hive mission to produce the first measured exchange.</p></div> : (
+            <div className="turns">
+              {evidence.cycle_records.map((record) => (
+                <div className="cyclepair" key={record.cycle}>
+                  {record.director && <section className="turn director"><div className="turnmeta"><span>ROUND {record.cycle} · DIRECTOR</span><b>{record.director.authority.replaceAll("_", " ")} · {record.director.advisor.mode.replaceAll("_", " ")}</b></div><div className="director-body"><strong>{record.director.target_capability.replaceAll("_", " ")}</strong><p>{record.director.reason}</p><small>Scenario {record.director.selected_scenario + 1} · evidence {record.director.evidence_sha256.slice(0, 12)}…</small></div></section>}
+                  <div className="combat-grid">
+                    <section className="turn qwen"><div className="turnmeta"><span>QWEN · ARCHITECT</span><b>{record.latency_ms.qwen ?? "—"} ms</b></div><pre>{record.artifact}</pre></section>
+                    <section className="turn gemma"><div className="turnmeta"><span>GEMMA · GOVERNOR</span><b>{record.verdict.measured_score ?? 0}/100 · {record.verification?.passed ? "VERIFIED" : "REJECTED"}</b></div><pre>{record.critique}</pre></section>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {(tab === "gemma" || tab === "qwen") && (
+        <section className={`panel model-lab ${tab}`}>
+          <div className="model-header"><div><p className="eyebrow">DIRECT RESEARCH CHANNEL</p><h3>{tab === "gemma" ? "Gemma / Governor" : "Qwen / Architect"}</h3><p>{tab === "gemma" ? "Adversarial critique, calibration, and evidence review." : "Planning, synthesis, execution, and artifact construction."}</p></div><span className={health?.[tab] ? "online" : ""}>{health?.[tab] ? "ONLINE" : "OFFLINE"}</span></div>
+          <div className="chat-well">
+            {!chat[tab].length && <div className="chat-empty"><b>OPEN CHANNEL</b><p>Ask a research question, inspect a hypothesis, or develop the next bounded experiment.</p></div>}
+            {chat[tab].map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span>{message.role === "user" ? "YOU" : tab.toUpperCase()}</span><p>{message.content}</p></div>)}
+          </div>
+          <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); sendChat(tab); }}><textarea value={chatInput[tab]} onChange={(event) => setChatInput((current) => ({ ...current, [tab]: event.target.value }))} placeholder={controlAvailable ? `Send a bounded inquiry to ${tab}…` : "Enter operator key in Hive to open this channel"} disabled={!controlAvailable || chatBusy === tab}/><button type="submit" disabled={!controlAvailable || Boolean(chatBusy) || !chatInput[tab].trim()}>{chatBusy === tab ? "THINKING" : "TRANSMIT"}</button></form>
         </section>
       )}
 
@@ -387,38 +394,6 @@ export default function Home() {
               <p>The preserved baseline counted lesson candidates before the strict score-and-evidence admission gate existed. It remains historical evidence, not a current promoted-memory count.</p>
             </div>
           )}
-        </section>
-      )}
-
-      {tab === "feedback" && (
-        <section className="panel">
-          <p className="eyebrow">WHAT THE MODELS TAUGHT THE ORCHESTRATOR</p>
-          <div className="feedback-grid">
-            {(
-              evidence.feedback ||
-              learnedSignals.map(([title, lesson], i) => ({
-                title,
-                lesson,
-                evidence: "",
-                score: 0,
-                source: `signal-${i + 1}`,
-              }))
-            ).map((item) => (
-              <article key={item.source}>
-                <span>
-                  {item.score}/100 · {item.source}
-                </span>
-                <h3>{item.title}</h3>
-                <p>{item.lesson}</p>
-                {item.evidence && <small>{item.evidence}</small>}
-              </article>
-            ))}
-          </div>
-          <h3>Feedback is executable</h3>
-          <p className="lede">
-            A critique is promoted only when it points to observable evidence,
-            names one repair, and remains eligible for later held-out validation.
-          </p>
         </section>
       )}
 
