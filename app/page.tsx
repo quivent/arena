@@ -113,7 +113,7 @@ export default function Home() {
   useEffect(() => {
     const remembered=sessionStorage.getItem("arena.operator-key");
     if(!remembered){setAccessState("locked");return;}
-    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json();}).then((data)=>{if(data.authorized===true){const rememberedTab=sessionStorage.getItem("arena.active-tab") as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
+    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json();}).then((data)=>{if(data.authorized===true){const rememberedTab=sessionStorage.getItem("arena.active-tab-v2") as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
   },[]);
 
   useEffect(() => {
@@ -156,7 +156,7 @@ export default function Home() {
     };
   }, [accessState]);
 
-  useEffect(()=>{if(accessState==="authorized")sessionStorage.setItem("arena.active-tab",tab);},[accessState,tab]);
+  useEffect(()=>{if(accessState==="authorized")sessionStorage.setItem("arena.active-tab-v2",tab);},[accessState,tab]);
   useEffect(()=>{if(selectedTopic)sessionStorage.setItem("arena.selected-topic",selectedTopic);},[selectedTopic]);
 
   async function enterArena(event:FormEvent){event.preventDefault();if(!accessDraft)return;setAccessError(false);try{const response=await fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${accessDraft}`}});const data=await response.json();if(!response.ok||data.authorized!==true)throw new Error();sessionStorage.setItem("arena.operator-key",accessDraft);setAccessKey(accessDraft);setAccessDraft("");setAccessState("authorized");}catch{sessionStorage.removeItem("arena.operator-key");setAccessError(true);setAccessState("locked");}}
