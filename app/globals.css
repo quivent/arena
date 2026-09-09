@@ -349,9 +349,10 @@ footer { display: flex; gap: 34px; margin-top: auto; padding: 18px 32px; border-
   .protocol-map, .scorecard, .system-grid { grid-template-columns: 1fr; }
   .protocol-map > div { min-height: 145px; border-right: 0; border-bottom: 1px solid var(--line); }
   .chat-compose { grid-template-columns: 1fr; }
+  .chat-well { min-height: 220px; max-height: 45dvh; padding: 20px 0; }
   .chat-compose button { min-height: 44px; }
   .chat-message { max-width: 100%; padding: 20px; }
-  .chat-compose textarea { font-size: 16px; }
+  .chat-compose textarea { min-height: 80px; font-size: 16px; }
   .consensus-banner { align-items: flex-start; flex-direction: column; gap: 24px; }
   .consensus-protocol { overflow-x: auto; justify-content: flex-start; }
   footer { flex-wrap: wrap; }
