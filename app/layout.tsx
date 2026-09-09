@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Arena',
-  description: 'Evidence-governed autonomous training for the Council.',
+  title: 'Arena — Research Collective',
+  description: 'Discourses, Hive research, shared discoveries, and evidence-governed model development.',
 };
 
 export default function RootLayout({
