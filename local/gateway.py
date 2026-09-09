@@ -46,7 +46,7 @@ def make_handler(role, upstream_url, model, director_token=""):
         def send_json(self,status,payload):
             encoded=json.dumps(payload).encode(); self.send_response(status); self.send_header("content-type","application/json"); self.send_header("content-length",str(len(encoded))); self.end_headers(); self.wfile.write(encoded)
         def do_GET(self):
-            if self.path in ("/health","/v1/models"): self.send_json(200,{"object":"list","data":[{"id":"governor","role":role}]}); return
+            if self.path in ("/health","/v1/models"): self.send_json(200,{"object":"list","data":[{"id":"governor","role":role,"agentic_toggle":True,"tools":["allowlisted_shell"] if role=="qwen" else []}]}); return
             self.send_json(404,{"error":"not found"})
         def do_POST(self):
             if self.path!="/v1/chat/completions": self.send_json(404,{"error":"not found"}); return
