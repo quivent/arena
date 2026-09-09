@@ -12,8 +12,9 @@ type DiscourseConfig = { frequency:string; depth:string; breadth:string; models:
 type DiscourseTurn = { step:number; role:string; output:string; latency_ms:number; chain_hash:string };
 type DiscourseTopic = { id:string; title:string; question:string; why:string; track?:string; status:string; created_at:string; steps?:number; current_step?:number|null; current_role?:string|null; turns?:DiscourseTurn[]; final_artifact?:string; content_verified:boolean; configuration?:Partial<DiscourseConfig> };
 type DirectorDecision = { target_capability: string; reason: string; authority: string; evidence_sha256: string; verifier_version: string; selected_scenario: number; advisor: { mode: string; status: string; model?: string | null } };
-type CycleRecord = { cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
+type CycleRecord = { evaluator_score?:number|null; cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number; correctness?:number; transfer?:number; self_repair?:number; evidence_quality?:number; lesson?:string; next_mutation?:string }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
+  mission?: string;
   run_id: string;
   cycles: number;
   scores: number[];
@@ -39,6 +40,8 @@ type Aggregate = {
   durable_runs?: number;
 };
 type Evidence = {
+  runs?: Array<{run_id:string;mission:string;status:string;cycles:number;updated_at:string}>;
+  progress?: {run_id:string;mission:string;phase:string;cycle:number;budget:number;updated_at:string;scenario?:string;artifact?:string;critique?:string;status:string;failures?:Array<{cycle:number;at:string;error:string}>} | null;
   latest: Summary | null;
   aggregate: Aggregate | null;
   snapshot?: boolean;
@@ -66,12 +69,11 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
-const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
 const navLabel: Record<Tab, string> = { projects: "Work", discourse:"Debate", hive: "Training", battle: "Run", gemma: "Gemma", qwen: "Qwen", corpus: "Corpus", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
   projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
   discourse: { index:"02", kicker:"LIVE DEBATE", title:"Qwen proposes. Gemma tests.", accent:"One question, alternating turns.", description:"Choose a queued motion, set the turn depth and timing, then watch Qwen and Gemma answer one another until the synthesis is earned." },
-  hive: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
+  hive: { index: "03", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Design the mission. Observe execution. Inspect the evidence. Keep every run." },
   battle: { index: "04", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
   gemma: { index: "05", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
   qwen: { index: "06", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
@@ -80,7 +82,7 @@ const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accen
   system: { index: "09", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
 };
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("discourse");
+  const [tab, setTab] = useState<Tab>("hive");
   const [mission, setMission] = useState(
     "Develop reliable autonomous tool use: plan, execute, verify, recover, and report without fabricating success.",
   );
@@ -91,6 +93,10 @@ export default function Home() {
   const [accessError,setAccessError]=useState(false);
   const [studioReady,setStudioReady]=useState(false);
   const [running, setRunning] = useState(false);
+  const [activeTrainingRun,setActiveTrainingRun]=useState<string|null>(null);
+  const [selectedTrainingRun,setSelectedTrainingRun]=useState("");
+  const [historicalTraining,setHistoricalTraining]=useState<Evidence|null>(null);
+  const [historyError,setHistoryError]=useState("");
   const [status, setStatus] = useState("ready");
   const [evidence, setEvidence] = useState<Evidence>({
     latest: null,
@@ -124,7 +130,7 @@ export default function Home() {
     if(accessState!=="authorized")return;
     let alive = true;
     const load = async (initial=false) => {
-      const results=await Promise.allSettled([fetch("/api/runs")
+      const results=await Promise.allSettled([fetch("/api/runs",{headers:{authorization:`Bearer ${accessKey}`}})
         .then((r) => (r.ok ? r.json() as Promise<Evidence> : null))
         .then((data) => {
           if (alive && data) setEvidence(data);
@@ -140,11 +146,12 @@ export default function Home() {
           if(initial)throw new Error("health unavailable");
         }),
       fetch("/api/training")
-        .then((r) => r.json() as Promise<{running:boolean}>)
+        .then((r) => r.json() as Promise<{running:boolean;run_id:string|null}>)
         .then((data) => {
-          if (alive && data.running) {
-            setRunning(true);
-            setStatus("training");
+          if (alive) {
+            setRunning(data.running);
+            setActiveTrainingRun(data.running?data.run_id:null);
+            setStatus(current=>data.running?"training":current==="training"?"ready":current);
           }
         })
         .catch((error) => {if(initial)throw error;}),
@@ -158,7 +165,14 @@ export default function Home() {
       alive = false;
       clearInterval(timer);
     };
-  }, [accessState]);
+  }, [accessState,accessKey]);
+
+  useEffect(()=>{
+    if(!selectedTrainingRun||accessState!=="authorized")return;
+    let alive=true;
+    const load=async()=>{try{const response=await fetch(`/api/runs?run_id=${encodeURIComponent(selectedTrainingRun)}`,{headers:{authorization:`Bearer ${accessKey}`}});if(!response.ok)throw new Error("This run could not be loaded.");const data=await response.json() as Evidence;if(alive){setHistoricalTraining(data);setHistoryError("");}}catch(error){if(alive)setHistoryError(error instanceof Error?error.message:"Run unavailable");}};
+    void load();const interval=setInterval(load,5000);return()=>{alive=false;clearInterval(interval);};
+  },[selectedTrainingRun,accessState,accessKey]);
 
   useEffect(()=>{if(accessState==="authorized")sessionStorage.setItem("arena.active-tab-v2",tab);},[accessState,tab]);
   useEffect(()=>{if(selectedTopic)sessionStorage.setItem("arena.selected-topic",selectedTopic);},[selectedTopic]);
@@ -166,6 +180,10 @@ export default function Home() {
   async function enterArena(event:FormEvent){event.preventDefault();if(!accessDraft)return;setAccessError(false);try{const response=await fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${accessDraft}`}});const data=await response.json() as {authorized:boolean};if(!response.ok||data.authorized!==true)throw new Error();sessionStorage.setItem("arena.operator-key",accessDraft);setAccessKey(accessDraft);setAccessDraft("");setAccessState("authorized");}catch{sessionStorage.removeItem("arena.operator-key");setAccessError(true);setAccessState("locked");}}
 
   const scores = evidence.latest?.scores || [];
+  const trainingEvidence=selectedTrainingRun?(historicalTraining?.latest?.run_id===selectedTrainingRun?historicalTraining:null):evidence;
+  const trainingCycles=trainingEvidence?.cycle_records||[];
+  const trainingProgress=trainingEvidence?.progress;
+  const trainingLive=Boolean(running&&activeTrainingRun&&trainingEvidence?.latest?.run_id===activeTrainingRun);
   const controlAvailable = evidence.snapshot === false && health?.control === true && Boolean(accessKey);
   const selectedDiscourse=discourseQueue.find((topic)=>topic.id===selectedTopic)||null;
   const discourseArchive=discourseQueue.filter((topic)=>topic.status==="completed"||Boolean(topic.final_artifact));
@@ -190,7 +208,8 @@ export default function Home() {
     if (running || !mission.trim()) return;
     setRunning(true);
     setStatus("training");
-    setTab("battle");
+    setTab("hive");
+    setSelectedTrainingRun("");
     try {
       const response = await fetch("/api/training", {
         method: "POST",
@@ -206,7 +225,7 @@ export default function Home() {
           break;
         }
       }
-      setStatus("measured complete");
+      setStatus("Run finished · inspect its cycle records below.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "failed");
     } finally {
@@ -266,26 +285,14 @@ export default function Home() {
   function tuneDiscourse(patch:Partial<DiscourseConfig>){const adjusted={...patch};if(patch.models&&patch.models!=="both"&&!['solo','parallel'].includes(discourseConfig.formation))adjusted.formation="solo";void discourse("configure",adjusted);}
 
   function exportRun() {
-    const blob = new Blob(
-      [
-        JSON.stringify(
-          {
-            schema: "council.hive-training/v1",
-            mission,
-            autonomy_prompt: AUTONOMY_PROMPT,
-            evidence,
-          },
-          null,
-          2,
-        ),
-      ],
-      { type: "application/json" },
-    );
+    if(!trainingEvidence?.latest)return;
+    const transcript=[`# Arena training: ${trainingEvidence.latest.run_id}`,trainingEvidence.latest.mission||"Legacy evaluation","Peer ratings and artifact text checks are not proof of tool execution.",...trainingCycles.map(cycle=>`## Cycle ${cycle.cycle}\n\n${cycle.scenario}\n\n### Qwen\n\n${cycle.artifact}\n\n### Gemma\n\n${cycle.critique}\n\nPeer rating: ${cycle.evaluator_score??"unavailable"}\nArtifact SHA-256: ${cycle.artifact_sha256||"not recorded"}`)].join("\n\n");
+    const blob = new Blob([transcript],{type:"text/markdown;charset=utf-8"});
     const anchor = document.createElement("a");
     anchor.href = URL.createObjectURL(blob);
-    anchor.download = `hive-training-${Date.now()}.json`;
+    anchor.download = `arena-training-${trainingEvidence.latest.run_id}.md`;
     anchor.click();
-    URL.revokeObjectURL(anchor.href);
+    setTimeout(()=>URL.revokeObjectURL(anchor.href),1000);
   }
 
   if(accessState==="checking")return <main className="access-check" aria-label="Restoring Arena session"/>;
@@ -301,7 +308,7 @@ export default function Home() {
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["projects", "discourse", "hive", "corpus", "gemma", "qwen"] as Tab[]).map(
+          {(["hive", "projects", "discourse", "corpus", "gemma", "qwen"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -370,72 +377,49 @@ export default function Home() {
       )}
 
       {tab === "hive" && (
-        <section className="workspace">
-          <aside>
-            <label>TRAINING MISSION</label>
-            <textarea
-              value={mission}
-              onChange={(e) => setMission(e.target.value)}
-            />
-            <label>
-              CYCLE BUDGET <b>{rounds}</b>
-            </label>
-            <input
-              type="range"
-              min="1"
-              max="12"
-              value={rounds}
-              onChange={(e) => setRounds(Number(e.target.value))}
-            />
-            <div className="rubric">
-              <label>MEASUREMENT RUBRIC</label>
-              {rubric.map((r, i) => (
-                <div key={r}>
-                  <span>0{i + 1}</span>
-                  {r}
-                </div>
-              ))}
-            </div>
-            <button
-              className="primary"
-              onClick={start}
-              disabled={running || !controlAvailable}
-            >
-              {running
-                ? "Running durable evolution…"
-                : controlAvailable
-                  ? "Begin evolution run"
-                  : "Control unavailable · evidence only"}
-            </button>
-            <button
-              className="secondary"
-              onClick={() => navigator.clipboard.writeText(AUTONOMY_PROMPT)}
-            >
-              Copy autonomy prompt
-            </button>
-          </aside>
-          <article className="hive-brief">
-            <div className="runhead">
-              <div>
-                <span className={`pulse ${running ? "live" : ""}`} />
-                <b>HIVE PROTOCOL · {status.toUpperCase()}</b>
+        <section className="panel training-studio">
+          <div className="training-heading">
+            <div><p className="eyebrow">GOVERNOR DEVELOPMENT</p><h3>Build capability.<br/><span>See what holds.</span></h3><p>A working record of the exercise, the response, the critique, and what to change next.</p></div>
+            <div className="training-models"><span><i className={health?.qwen?"online":""}/>Qwen · execution</span><span><i className={health?.gemma?"online":""}/>Gemma · critique</span><small>Tool-use evaluation · no weight updates</small></div>
+          </div>
+          <div className="training-layout">
+            <aside className="training-sidebar">
+              <div className="training-setup">
+                <p className="eyebrow">01 / SET UP A RUN</p><h3>The next experiment</h3>
+                <label htmlFor="training-mission">Mission</label>
+                <textarea id="training-mission" value={mission} maxLength={1200} onChange={event=>setMission(event.target.value)} placeholder="What should the governors learn to do more reliably?" disabled={running}/>
+                <div className="training-pack"><b>Tool-use foundations</b><span>6 fixed exercises · Director-selected order</span><p>Exact evidence, structured output, state interpretation, and truthful reporting. The mission guides these exercises; it does not create a new curriculum.</p></div>
+                <label htmlFor="training-budget">Cycle budget <b>{rounds} cycles</b></label>
+                <input id="training-budget" type="range" min="1" max="12" value={rounds} disabled={running} onChange={event=>setRounds(Number(event.target.value))}/>
+                <div className="training-budget-buttons">{[3,6,12].map(value=><button key={value} aria-pressed={rounds===value} disabled={running} onClick={()=>setRounds(value)}>{value===3?"Quick check":value===6?"Full set":"Extended"} · {value}</button>)}</div>
+                <button className="primary" onClick={start} disabled={running||!controlAvailable||!mission.trim()}>{running?"Evaluation in progress":controlAvailable?"Start evaluation →":"Control unavailable"}</button>
+                <p className="training-launch-status" role="status">{status==="ready"?"Records are stored in Council. Runs stop at their budget or the runner’s stop condition.":status}</p>
+                <small>Pause and resume are not supported by this runner yet.</small><button className="training-copy" onClick={()=>navigator.clipboard.writeText(AUTONOMY_PROMPT)}>Copy protocol prompt</button>
               </div>
-              <button onClick={exportRun} disabled={!evidence.latest}>
-                Export evidence
-              </button>
+              <div className="training-history"><p className="eyebrow">02 / RUN HISTORY</p><button className={!selectedTrainingRun?"selected":""} onClick={()=>{setSelectedTrainingRun("");setHistoryError("");}}>Follow latest run <span>↗</span></button>{!(evidence.runs||[]).length&&<p>No recorded runs yet. Start with a small baseline.</p>}{evidence.runs?.map(run=><button key={run.run_id} className={selectedTrainingRun===run.run_id?"selected":""} onClick={()=>{setSelectedTrainingRun(run.run_id);setHistoryError("");}}><b>{run.mission}</b><span>{run.cycles} cycles · {run.status.replaceAll("_"," ")}</span><time>{new Date(run.updated_at).toLocaleString()}</time></button>)}</div>
+            </aside>
+            <div className="training-observatory">
+              <div className="training-run-title"><div><p className="eyebrow">{trainingLive?"LIVE RUN":trainingEvidence?.latest?"RUN RECORD":"READY FOR A BASELINE"}</p><h3>{trainingEvidence?.latest?.mission||trainingProgress?.mission||(trainingEvidence?.latest?"Recorded evaluation":"Your first experiment starts here.")}</h3><small>{trainingEvidence?.latest?.run_id||"Choose a mission and cycle budget to begin."}</small></div><span className={trainingLive?"live":""}>{trainingLive?"● Active":trainingEvidence?.latest?.status==="in_progress"?"Last recorded":trainingEvidence?.latest?"Recorded":"Idle"}</span></div>
+              {historyError&&<p className="training-warning" role="alert">{historyError}</p>}
+              {selectedTrainingRun&&!trainingEvidence&&!historyError&&<p role="status">Loading selected run…</p>}
+              <div className="training-metrics">
+                <div><span>Completed cycles</span><strong>{trainingCycles.length}</strong><small>{trainingProgress?.budget?"of "+trainingProgress.budget+" budgeted":"this run"}</small></div>
+                <div><span>Latest peer rating</span><strong>{trainingCycles.at(-1)?.evaluator_score??"—"}</strong><small>Gemma’s rubric · /100</small></div>
+                <div><span>Artifact checks</span><strong>{trainingCycles.filter(cycle=>cycle.verification?.passed).length}<em>/{trainingCycles.length}</em></strong><small>Required text present</small></div>
+                <div><span>Recorded failures</span><strong>{trainingEvidence?.latest?.failures??0}</strong><small>this run</small></div>
+              </div>
+              <div className="training-evidence-note"><b>Evidence boundary</b><p>Peer ratings are judgments. Artifact checks verify required text, not tool execution. Existing Council promotions use legacy criteria and are not independently verified learning.</p></div>
+              <section className="training-live-stage" aria-label="Run activity">
+                <div className="training-section-title"><h4>{trainingLive?"Current activity":"Last recorded activity"}</h4><time>{trainingProgress?.updated_at?new Date(trainingProgress.updated_at).toLocaleTimeString():"No activity recorded"}</time></div>
+                <div className="training-phases">{[["director","Select exercise"],["qwen","Execute"],["gemma","Critique"],["cycle_complete","Record"]].map(([phase,label],index)=><div className={trainingProgress?.phase===phase?"current":""} key={phase}><span>0{index+1}</span><b>{label}</b><small>{index===0?"Director":index===1?"Qwen":index===2?"Gemma":"Council"}</small></div>)}</div>
+                {trainingProgress?<><p className="training-phase-detail">Cycle {trainingProgress.cycle} · {trainingProgress.phase.replaceAll("_"," ")}{!trainingLive&&trainingProgress.status!=="completed"?" · process activity is not confirmed":""}</p>{trainingProgress.scenario&&<p className="training-scenario">{trainingProgress.scenario}</p>}{trainingProgress.artifact&&trainingProgress.phase==="gemma"&&<details open><summary>Qwen’s current artifact · awaiting critique</summary><ReadableArtifact content={trainingProgress.artifact}/></details>}</>:<div className="training-empty"><b>Watch the work, not a spinner.</b><p>The current exercise and phase appear here. Qwen’s artifact appears when execution returns; Gemma’s critique and the cycle record follow.</p></div>}
+                {trainingProgress?.failures?.map(failure=><div className="training-failure" key={failure.at}><b>Cycle {failure.cycle} failed</b><time>{new Date(failure.at).toLocaleString()}</time><p>{failure.error}</p></div>)}
+              </section>
+              <section className="training-cycle-ledger"><div className="training-section-title"><h4>Cycle ledger</h4><button className="training-export" disabled={!trainingEvidence?.latest} onClick={exportRun}>Download transcript ↓</button></div>
+                {!trainingCycles.length?<div className="training-empty"><b>No completed cycle in this run.</b><p>Each cycle will retain its exercise, artifact, critique, rating, and proposed mutation here.</p></div>:trainingCycles.map(cycle=><details className="training-cycle" key={cycle.cycle} open={cycle.cycle===trainingCycles.at(-1)?.cycle}><summary><span className="training-cycle-number">{String(cycle.cycle).padStart(2,"0")}</span><div><b>{cycle.director?.target_capability.replaceAll("_"," ")||"Tool-use exercise"}</b><small>{cycle.verification?.passed?"Artifact text check passed":"Artifact text check failed"} · peer rating {cycle.evaluator_score??"unavailable"}</small></div><span>{typeof cycle.latency_ms.qwen==="number"&&typeof cycle.latency_ms.gemma==="number"?((cycle.latency_ms.qwen+cycle.latency_ms.gemma)/1000).toFixed(1)+"s":"—"}</span></summary><div className="training-cycle-body"><p className="training-scenario">{cycle.scenario}</p>{cycle.director&&<p className="training-director"><b>Director decision</b> {cycle.director.reason}</p>}<div className="training-transcripts"><article><div className="training-section-title"><h4>Qwen / artifact</h4><span>{cycle.latency_ms.qwen??"—"} ms</span></div><ReadableArtifact content={cycle.artifact}/></article><article><div className="training-section-title"><h4>Gemma / critique</h4><span>{cycle.latency_ms.gemma??"—"} ms</span></div><ReadableArtifact content={cycle.critique}/></article></div><div className="training-rubric">{(["correctness","transfer","self_repair","evidence_quality"] as const).map(key=><div key={key}><span>{key.replaceAll("_"," ")}</span><b>{cycle.verdict[key]??"—"}</b></div>)}</div>{cycle.verdict.next_mutation&&<p className="training-next"><b>Proposed next mutation</b>{cycle.verdict.next_mutation}</p>}<div className="training-receipt"><span>Artifact SHA-256</span><code>{cycle.artifact_sha256||"Not recorded"}</code><small>Identifies saved text; does not prove execution.</small></div>{cycle.memory&&<p className="training-memory">Council record: {cycle.memory.status||"legacy"} · legacy / unverified. {cycle.memory.reason}</p>}</div></details>)}
+              </section>
             </div>
-            <div className="protocol-map">
-              <div><span>01</span><b>DIRECTOR</b><p>Selects the weakest capability and constrains the experiment.</p></div>
-              <div><span>02</span><b>QWEN</b><p>Architects, acts, and produces a falsifiable artifact.</p></div>
-              <div><span>03</span><b>GEMMA</b><p>Attacks assumptions and scores observable evidence.</p></div>
-              <div><span>04</span><b>COUNCIL</b><p>Preserves only lessons that survive held-out validation.</p></div>
-            </div>
-            <div className="brief-foot">
-              <p className="eyebrow">CURRENT RESEARCH VECTOR</p>
-              <h3>{mission}</h3>
-              <p>Every run is bounded. Every claim must resolve to evidence. Every mutation must be smaller than the uncertainty it addresses.</p>
-            </div>
-          </article>
+          </div>
         </section>
       )}
 

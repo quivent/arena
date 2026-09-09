@@ -12,7 +12,7 @@ import unittest
 RUNNER = Path(__file__).parents[1] / "orchestrator" / "training_runner.py"
 
 
-def handler_for(role):
+def handler_for(role, observe=None):
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             size = int(self.headers.get("content-length", "0"))
@@ -26,6 +26,7 @@ def handler_for(role):
                 else:
                     content = "ARTIFACT:\ncaddy.service\nhive-evolution-studio.service\ngemstone-qwen-agentic-gateway-8001.service\nOBSERVED EVIDENCE: three rows reproduced."
             else:
+                if observe:observe()
                 content = 'Evidence is literal. {"score":100,"correctness":100,"transfer":100,"self_repair":100,"evidence_quality":100,"metric_evidence":"Required literals are present.","lesson":"Preserve exact observed bytes.","next_mutation":"Change the scenario.","status":"CONTINUE"}'
             payload = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
             self.send_response(200)
@@ -42,12 +43,17 @@ def handler_for(role):
 
 class RunnerIntegrationTests(unittest.TestCase):
     def test_two_model_cycle_writes_verified_council_evidence(self):
-        servers = [ThreadingHTTPServer(("127.0.0.1", 0), handler_for(role)) for role in ("qwen", "gemma")]
+        observations=[]; run_path=[]
+        def observe():
+            run=run_path[0]
+            observations.append({"progress":json.loads((run/"progress.json").read_text()),"has_summary":(run/"summary.json").exists()})
+        servers = [ThreadingHTTPServer(("127.0.0.1", 0), handler_for(role,observe)) for role in ("qwen", "gemma")]
         threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
         for thread in threads: thread.start()
         try:
             with tempfile.TemporaryDirectory() as raw_root:
                 root = Path(raw_root)
+                run_path.append(root/"runs"/"integration")
                 env = {
                     **os.environ,
                     "COUNCIL_TRAINING_DIR": str(root),
@@ -79,6 +85,12 @@ class RunnerIntegrationTests(unittest.TestCase):
                 self.assertFalse(summary["durable"])
                 self.assertEqual(aggregate["schema"], "council.arena-hour-report/v3")
                 self.assertEqual(aggregate["cycles"], 2)
+                self.assertEqual(len(observations),2)
+                self.assertTrue(all(row["progress"]["phase"]=="gemma" and row["progress"]["artifact"] and not row["has_summary"] for row in observations))
+                progress=json.loads((run/"progress.json").read_text())
+                self.assertEqual(progress["status"],"completed")
+                self.assertEqual(progress["phase"],"complete")
+                self.assertEqual(summary["mission"],"byte fidelity")
         finally:
             for server in servers: server.shutdown(); server.server_close()
 

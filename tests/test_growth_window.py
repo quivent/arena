@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 import tempfile
+import json
 
 
 MODULE_PATH = Path(__file__).parents[1] / "orchestrator" / "training_runner.py"
@@ -12,6 +13,20 @@ SPEC.loader.exec_module(RUNNER)
 
 
 class GrowthWindowTests(unittest.TestCase):
+    def test_progress_is_atomic_and_preserves_failure_history(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root=Path(raw)
+            RUNNER.write_progress(root,"starting",status="active",cycle=0,failures=[])
+            RUNNER.write_progress(root,"qwen",cycle=1,scenario="fixture")
+            RUNNER.write_progress(root,"cycle_failed",error="fixture failure",failures=[{"cycle":1,"at":RUNNER.now(),"error":"fixture failure"}])
+            result=RUNNER.write_progress(root,"complete",status="completed")
+            saved=json.loads((root/"progress.json").read_text())
+            self.assertEqual(saved,result)
+            self.assertEqual(saved["phase"],"complete")
+            self.assertEqual(saved["status"],"completed")
+            self.assertEqual(saved["failures"][0]["error"],"fixture failure")
+            self.assertTrue(saved["updated_at"])
+            self.assertFalse((root/"progress.json.tmp").exists())
     def test_requires_four_scores_and_real_gain(self):
         self.assertFalse(RUNNER.has_growth_window([98, 99, 100]))
         self.assertFalse(RUNNER.has_growth_window([98, 98, 98, 98]))

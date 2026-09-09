@@ -61,6 +61,13 @@ def write_json_atomic(path, value):
         json.dump(value,handle,indent=2); handle.write("\n"); handle.flush(); os.fsync(handle.fileno())
     os.replace(temporary,path)
 
+def write_progress(run, phase, **fields):
+    path=run/"progress.json"
+    previous=json.loads(path.read_text()) if path.exists() else {}
+    progress={**previous,**fields,"phase":phase,"updated_at":now()}
+    write_json_atomic(path,progress)
+    return progress
+
 def replicate_run(run):
     """Copy evidence to an independent root and return a verifiable receipt."""
     configured=os.environ.get("ARENA_REPLICA_DIR","").strip()
@@ -142,6 +149,7 @@ def main():
     profile=os.environ.get("ARENA_PROFILE","h200"); scenarios=LOCAL_SCENARIOS if profile=="local" else H200_SCENARIOS
     root=Path(os.environ.get("COUNCIL_TRAINING_DIR","/home/ubuntu/.council/training-studio")); lock_handle=acquire_run_lock(root); run=root/"runs"/args.run_id; run.mkdir(parents=True,exist_ok=False)
     ledger=run/"events.jsonl"; prior="No promoted prior lesson. Establish the baseline."; scores=[]; failures=0; pending=None; promoted_count=0; cycle_records=[]
+    write_progress(run,"starting",run_id=args.run_id,mission=args.mission[:1200],budget=args.cycles,cycle=0,started_at=now(),status="active",failures=[])
     promoted_path=root/"promoted-lessons.jsonl"
     if promoted_path.exists():
         lines=[line for line in promoted_path.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -151,11 +159,14 @@ def main():
             except (ValueError,TypeError): pass
     append_jsonl(ledger,{"at":now(),"type":"run_started","run_id":args.run_id,"rubric":RUBRIC})
     for idx in range(1,args.cycles+1):
+        write_progress(run,"director",cycle=idx,artifact=None,critique=None,scenario=None,error=None)
         director=decide(cycle_records,len(scenarios)); scenario_index=director["selected_scenario"]; scenario=scenarios[scenario_index]
         director_record={"at":now(),"type":"director_decision","cycle":idx,**director}; append_jsonl(run/"director-decisions.jsonl",director_record); append_jsonl(ledger,director_record)
         prompt=f"MISSION: {args.mission[:1200]}\nCYCLE {idx}\nDIRECTOR TARGET: {director['target_capability']}\nDIRECTOR REASON: {director['reason']}\nSCENARIO: {scenario}\nPRIOR EVIDENCE:\n{prior[-5000:]}\n\nState a falsifiable hypothesis, perform the bounded exercise using tools when relevant, and return HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, UNCERTAINTIES, SELF-CHECK. Keep the artifact under 900 words. Any artifact you claim MUST appear literally and completely in your response; describing an omitted artifact scores zero. TOOL CONTRACT: if you call shell, its arguments object MUST contain a non-empty string field named cmd, for example {{\"cmd\":\"date -u\"}}. After any tool error, change the call; never repeat identical invalid arguments."
         try:
+            write_progress(run,"qwen",scenario=scenario,director=director)
             artifact,q_ms=chat(os.environ.get("QWEN_GATEWAY","http://127.0.0.1:8001/v1/chat/completions"),[{"role":"system","content":SYSTEM},{"role":"user","content":prompt}],0.2,1200)
+            write_progress(run,"gemma",artifact=artifact,qwen_ms=q_ms)
             critique_prompt=f"Audit this training artifact against {RUBRIC}. Compare to prior evidence. Penalize unsupported claims. Return a short critique followed by ONE strict JSON object with keys score (0-100 integer), correctness, transfer, self_repair, evidence_quality (each 0-100), metric_evidence (string), lesson (string), next_mutation (string), status (CONTINUE or STOP).\n\nARTIFACT:\n{artifact}"
             critique,g_ms=chat(os.environ.get("GEMMA_GATEWAY","http://127.0.0.1:8000/v1/chat/completions"),[{"role":"system","content":SYSTEM},{"role":"user","content":critique_prompt}],0,1000)
             verdict=extract_verdict(critique)
@@ -176,6 +187,7 @@ def main():
             record={"at":now(),"type":"cycle_complete","cycle":idx,"scenario_index":scenario_index,"scenario":scenario,"director":director,"artifact":artifact,"artifact_sha256":sha(artifact),"critique":critique,"verdict":verdict,"verification":verification,"evaluator_score":evaluator_score,"latency_ms":{"qwen":q_ms,"gemma":g_ms},"score_delta":scores[-1]-scores[-2] if len(scores)>1 else None,"memory":{"status":memory_status,"candidate_id":candidate["candidate_id"] if candidate else None,"promoted":False,"validated_prior":promotions,"reason":eligibility_reason}}
             write_json_atomic(run/f"cycle-{idx:02d}.json",record); append_jsonl(ledger,record)
             cycle_records.append(record)
+            write_progress(run,"cycle_complete",critique=critique,completed_cycles=len(scores),peer_rating=evaluator_score,artifact_check=verification["passed"])
             prior=json.dumps({"score":scores[-1],"score_delta":record["score_delta"],"artifact_sha256":sha(artifact),"verification":verification,"lesson":verdict.get("lesson","")[:800] if candidate else "not eligible","metric_evidence":verdict.get("metric_evidence","")[:800],"next_mutation":verdict.get("next_mutation","")[:800]})
             print(json.dumps({"cycle":idx,"score":scores[-1],"delta":record["score_delta"],"qwen_ms":q_ms,"gemma_ms":g_ms,"status":verdict.get("status")} ),flush=True)
             # A model cannot end training merely by saying STOP. Convergence
@@ -184,12 +196,17 @@ def main():
             if idx >= len(scenarios) and len(scores)>=3 and min(scores[-3:])>=95 and has_growth_window(scores): break
         except Exception as exc:
             failures+=1; failure={"at":now(),"type":"cycle_failed","cycle":idx,"error":str(exc)}; append_jsonl(ledger,failure); print(json.dumps({"cycle":idx,"error":str(exc)}),flush=True)
+            previous_progress=json.loads((run/"progress.json").read_text())
+            write_progress(run,"cycle_failed",error=str(exc),failures=[*previous_progress.get("failures",[]),failure])
             prior=json.dumps({"failed_cycle":idx,"observed_error":str(exc),"required_mutation":"Reduce scope, use the exact tool contract, and produce a smaller verifiable artifact."})
             if failures>=2: break
     net=scores[-1]-scores[0] if len(scores)>1 else 0
     robust_tail=len(scores)>=3 and min(scores[-3:])>=95
     summary={"schema":"council.arena-training-run/v2","run_id":args.run_id,"completed_at":now(),"cycles":len(scores),"scores":scores,"net_delta":net,"failures":failures,"growth_window":has_growth_window(scores),"robust_tail":robust_tail,"promoted_lessons":promoted_count,"provisional_lessons":1 if pending else 0,"status":"demonstrated_stable_growth" if has_growth_window(scores) and robust_tail and failures==0 else "incomplete_or_unstable"}
     write_json_atomic(run/"summary.json",summary)
+    summary.update({"mission":args.mission[:1200],"budget":args.cycles,"started_at":json.loads((run/"progress.json").read_text())["started_at"]})
+    write_json_atomic(run/"summary.json",summary)
+    write_progress(run,"complete",status="completed",completed_cycles=len(scores),completed_at=now())
     replication=replicate_run(run); summary["replication"]=replication; summary["durable"]=replication.get("status")=="verified"; write_json_atomic(run/"summary.json",summary)
     if replication.get("status") in ("verified","same_device"): shutil.copy2(run/"summary.json",Path(replication["target"])/"summary.json")
     print(json.dumps(summary),flush=True)

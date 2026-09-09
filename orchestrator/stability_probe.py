@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 out=Path('/home/ubuntu/.council/training-studio/stability-20260908.jsonl')
-targets=['http://127.0.0.1:8000/health','http://127.0.0.1:8001/health','http://127.0.0.1:8450/api/runs','https://arena.sakure.network/']
+targets=['http://127.0.0.1:8000/health','http://127.0.0.1:8001/health','http://127.0.0.1:8450/api/health','https://arena.sakure.network/']
 for sample in range(1,21):
     row={'at':datetime.now(timezone.utc).isoformat(),'sample':sample,'targets':{},'gpu':{}}
     for url in targets:
