@@ -267,20 +267,26 @@ export default function Home() {
   async function createProject() {
     if (!projectTitle.trim() || !controlAvailable) return;
     setProjectStatus("creating");
-    const response=await fetch("/api/projects",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action:"create",title:projectTitle.trim()})});
-    if(!response.ok){setProjectStatus(await response.text());return;} const project=await response.json() as ArenaProject; setProjects((current)=>[project,...current]); setSelectedProject(project.id); setProjectTitle(""); setProjectStatus("ready");
+    try {
+      const response=await fetch("/api/projects",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action:"create",title:projectTitle.trim()})});
+      if(!response.ok){setProjectStatus(await response.text());return;} const project=await response.json() as ArenaProject; setProjects((current)=>[project,...current]); setSelectedProject(project.id); setProjectTitle(""); setProjectStatus("ready");
+    } catch { setProjectStatus("Could not create the project. Check the local control plane and try again."); }
   }
 
   async function runProject() {
     if(!selectedProject||!projectObjective.trim()||!controlAvailable)return; setProjectStatus("running");
-    const response=await fetch("/api/projects",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action:"run",project_id:selectedProject,mode:projectMode,objective:projectObjective.trim()})});
-    if(!response.ok){setProjectStatus(await response.text());return;} setProjectStatus("accepted · models working");
+    try {
+      const response=await fetch("/api/projects",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action:"run",project_id:selectedProject,mode:projectMode,objective:projectObjective.trim()})});
+      if(!response.ok){setProjectStatus(await response.text());return;} setProjectStatus("accepted · models working");
+    } catch { setProjectStatus("Could not start the workflow. Check the local control plane and try again."); }
   }
 
   async function discourse(action:"configure"|"generate"|"run-next"|"run-topic",patch:Partial<DiscourseConfig>={}) {
     if(!controlAvailable)return;setDiscourseStatus(action==="configure"?"saving":action==="generate"?"generating topics":"starting convergence");
-    const response=await fetch("/api/discourse",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action,...patch,...(action==="run-topic"?{topic_id:selectedTopic}:{})})});
-    if(!response.ok){setDiscourseStatus(await response.text());return;} if(action==="configure")setDiscourseConfig((current)=>({...current,...patch}));setDiscourseStatus(action==="configure"?"saved":"accepted · hive working");
+    try {
+      const response=await fetch("/api/discourse",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action,...patch,...(action==="run-topic"?{topic_id:selectedTopic}:{})})});
+      if(!response.ok){setDiscourseStatus(await response.text());return;} if(action==="configure")setDiscourseConfig((current)=>({...current,...patch}));setDiscourseStatus(action==="configure"?"saved":"accepted · hive working");
+    } catch { setDiscourseStatus("Could not reach the discourse runner. Try again when the local control plane is ready."); }
   }
   function tuneDiscourse(patch:Partial<DiscourseConfig>){const adjusted={...patch};if(patch.models&&patch.models!=="both"&&!['solo','parallel'].includes(discourseConfig.formation))adjusted.formation="solo";void discourse("configure",adjusted);}
 
@@ -296,7 +302,7 @@ export default function Home() {
   }
 
   if(accessState==="checking")return <main className="access-check" aria-label="Restoring Arena session"/>;
-  if(accessState==="locked")return <main className="access-page"><div className="access-mark">H</div><form onSubmit={enterArena}><p className="eyebrow">ARENA / PRIVATE STUDIO</p><h1>Enter.</h1><input autoFocus type="password" aria-label="Arena access key" value={accessDraft} onChange={(e)=>setAccessDraft(e.target.value)} autoComplete="off" data-lpignore="true" placeholder=""/>{accessError&&<p>Access not recognized.</p>}</form><span>PRESS RETURN</span></main>;
+  if(accessState==="locked")return <main className="access-page"><div className="access-mark">H</div><form onSubmit={enterArena}><p className="eyebrow">ARENA / PRIVATE STUDIO</p><h1>Enter.</h1><label className="sr-only" htmlFor="arena-access-key">Arena access key</label><input id="arena-access-key" autoFocus type="password" aria-label="Arena access key" value={accessDraft} onChange={(e)=>setAccessDraft(e.target.value)} autoComplete="off" data-lpignore="true" placeholder="Operator key"/>{accessError&&<p role="alert">Access not recognized.</p>}<button className="access-submit" type="submit">Enter studio <span>↵</span></button></form><span>PRIVATE · LOCAL CONTROL PLANE</span></main>;
   if(!studioReady)return <main className="access-check" aria-label="Loading Arena workspace"/>;
 
   return (
@@ -307,12 +313,13 @@ export default function Home() {
           <p className="eyebrow">COUNCIL RESEARCH</p>
           <h1>Arena</h1>
         </div>
-        <nav>
-          {(["training", "projects", "discourse", "corpus", "gemma", "qwen"] as Tab[]).map(
+        <nav aria-label="Primary">
+          {(["training", "projects", "discourse", "battle", "corpus", "proof", "gemma", "qwen", "system"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
                 className={tab === item ? "active" : ""}
+                aria-current={tab === item ? "page" : undefined}
                 onClick={() => setTab(item)}
               >
                 <span>{tabMeta[item].index}</span>{navLabel[item]}
