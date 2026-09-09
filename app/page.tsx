@@ -207,7 +207,7 @@ export default function Home() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${accessKey}` },
-        body: JSON.stringify({ lane, messages: [{ role: "system", content: `You are the ${lane} research lane inside Arena. Respond directly, precisely, and distinguish observation from inference. Do not call tools unless the user provides an exact bounded exercise.` }, ...next] }),
+        body: JSON.stringify({ lane, messages: [{ role: "system", content: `You are the ${lane} research lane inside Arena with governed agentic tools. Use a tool whenever it can replace inference with observable evidence. State which tool you used, report its result precisely, and never claim an action the tool did not perform.` }, ...next] }),
       });
       if (!response.ok) throw new Error(await response.text());
       if (!response.body) throw new Error("stream unavailable");

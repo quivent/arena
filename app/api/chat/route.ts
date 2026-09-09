@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
       upstream = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model: 'governor', messages: body.messages, temperature: lane === 'qwen' ? 0.35 : 0, max_tokens: 2400, stream: false }),
+        body: JSON.stringify({ model: 'governor', messages: body.messages, temperature: lane === 'qwen' ? 0.35 : 0, max_tokens: 2400, stream: false, arena_agentic: true }),
         signal: AbortSignal.timeout(360_000),
       });
       emit({ type: 'activity', stage: 'connected', label: 'model gateway connected', elapsed_ms: Date.now() - started });

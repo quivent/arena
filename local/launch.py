@@ -57,8 +57,8 @@ def main():
         processes.append(start([qwen_server,"--model",QWEN,"--draft-model",QWEN_DRAFT,"--port","8101",*common],"qwen-model"))
         print("Arena local: loading Gemma and Qwen (first run downloads resumably through the Hugging Face cache)…",flush=True)
         wait("http://127.0.0.1:8100/health",processes[0]); wait("http://127.0.0.1:8101/health",processes[1])
-        processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","gemma","--model",GEMMA,"--upstream","http://127.0.0.1:8100/v1/chat/completions","--port","8000"],"gemma-gateway"))
-        gateway_env={**os.environ,"ARENA_DIRECTOR_TOKEN":director_token}
+        gateway_env={**os.environ,"ARENA_DIRECTOR_TOKEN":director_token,"COUNCIL_TRAINING_DIR":str(STATE)}
+        processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","gemma","--model",GEMMA,"--upstream","http://127.0.0.1:8100/v1/chat/completions","--port","8000"],"gemma-gateway",gateway_env))
         processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","qwen","--model",QWEN,"--upstream","http://127.0.0.1:8101/v1/chat/completions","--port","8001"],"qwen-gateway",gateway_env))
         wait("http://127.0.0.1:8000/health",processes[2],1); wait("http://127.0.0.1:8001/health",processes[3],1)
         env={**os.environ,"ARENA_LOCAL":"1","ARENA_PROFILE":"local","STUDIO_DIRECT_CHAT_ENABLED":"1","ARENA_DATA_DIR":str(ARENA_STATE),"COUNCIL_TRAINING_DIR":str(STATE),"HIVE_STUDIO_TOKEN":token,"GEMMA_GATEWAY":"http://127.0.0.1:8000/v1/chat/completions","QWEN_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_MODEL":"director","ARENA_DIRECTOR_TOKEN":director_token,"GEMMA_HEALTH_URL":"http://127.0.0.1:8000/v1/models","QWEN_HEALTH_URL":"http://127.0.0.1:8001/v1/models"}

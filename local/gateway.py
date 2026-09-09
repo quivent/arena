@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Loopback-only, allowlisted tool gateway for local Arena models."""
 import argparse, hashlib, hmac, json, os, subprocess, threading, urllib.request
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOWED_COMMANDS = {
@@ -18,6 +19,9 @@ ALLOWED_COMMANDS = {
     "curl -fsS http://127.0.0.1:8000/health; printf '\nname=arena.local\n'",
 }
 SHELL_TOOL = {"type":"function","function":{"name":"shell","description":"Run the one exact bounded verification command specified by the exercise.","parameters":{"type":"object","properties":{"cmd":{"type":"string"}},"required":["cmd"],"additionalProperties":False}}}
+COUNCIL_REPORT_TOOL = {"type":"function","function":{"name":"council_report","description":"Read the current evidence-backed Arena Council training report. This is read-only and never exposes credentials.","parameters":{"type":"object","properties":{},"additionalProperties":False}}}
+SHA256_TOOL = {"type":"function","function":{"name":"sha256_evidence","description":"Compute the SHA-256 digest of bounded evidence text so a claim can cite exact bytes.","parameters":{"type":"object","properties":{"text":{"type":"string","maxLength":20000}},"required":["text"],"additionalProperties":False}}}
+READ_ONLY_TOOLS = [COUNCIL_REPORT_TOOL, SHA256_TOOL]
 
 def canonicalize_command(command):
     return command.replace("\\n","\n") if isinstance(command,str) else command
@@ -30,7 +34,25 @@ def is_director_request(headers, expected_token):
 
 def tools_for_request(role, director_identity=False, agentic=True):
     """Tool denial is credential-bound, never inferred from a model name."""
-    return [] if director_identity or not agentic else ([SHELL_TOOL] if role=="qwen" else [])
+    if director_identity or not agentic: return []
+    return [*READ_ONLY_TOOLS, *([SHELL_TOOL] if role=="qwen" else [])]
+
+def execute_tool(name, arguments):
+    if name=="sha256_evidence":
+        text=arguments.get("text") if isinstance(arguments,dict) else None
+        if not isinstance(text,str) or len(text)>20_000: raise ValueError("sha256_evidence requires at most 20000 characters")
+        return json.dumps({"sha256":hashlib.sha256(text.encode()).hexdigest(),"utf8_bytes":len(text.encode())})
+    if name=="council_report":
+        root=Path(os.environ.get("COUNCIL_TRAINING_DIR",Path.home()/".council"/"arena")).expanduser().resolve()
+        report=(root/"hour-report.md").resolve()
+        if report.parent!=root or not report.is_file(): raise ValueError("Council report is unavailable")
+        return report.read_text(errors="replace")[:20_000]
+    if name=="shell":
+        command=arguments.get("cmd") if isinstance(arguments,dict) else None; canonical=canonicalize_command(command)
+        if canonical not in ALLOWED_COMMANDS: raise ValueError("tool call is outside the exercise allowlist")
+        completed=subprocess.run(["/bin/zsh","-lc",canonical],text=True,capture_output=True,timeout=10,check=False)
+        return (completed.stdout+completed.stderr)[:20_000]
+    raise ValueError("unknown tool")
 
 def director_response_is_safe(message):
     return not (message.get("tool_calls") or message.get("function_call"))
@@ -46,7 +68,7 @@ def make_handler(role, upstream_url, model, director_token=""):
         def send_json(self,status,payload):
             encoded=json.dumps(payload).encode(); self.send_response(status); self.send_header("content-type","application/json"); self.send_header("content-length",str(len(encoded))); self.end_headers(); self.wfile.write(encoded)
         def do_GET(self):
-            if self.path in ("/health","/v1/models"): self.send_json(200,{"object":"list","data":[{"id":"governor","role":role,"agentic_toggle":True,"tools":["allowlisted_shell"] if role=="qwen" else []}]}); return
+            if self.path in ("/health","/v1/models"): self.send_json(200,{"object":"list","data":[{"id":"governor","role":role,"agentic_toggle":True,"tools":[tool["function"]["name"] for tool in tools_for_request(role)]}]}); return
             self.send_json(404,{"error":"not found"})
         def do_POST(self):
             if self.path!="/v1/chat/completions": self.send_json(404,{"error":"not found"}); return
@@ -63,22 +85,21 @@ def make_handler(role, upstream_url, model, director_token=""):
                 message=first.get("choices",[{}])[0].get("message",{})
                 calls=message.get("tool_calls") or []
                 if director_identity and not director_response_is_safe(message): raise ValueError("Director response attempted a tool call")
-                if role!="qwen" or not calls: self.send_json(200,first); return
+                if not calls: self.send_json(200,first); return
                 if len(calls)!=1: raise ValueError("exactly one tool call is allowed")
                 call=calls[0]; function=call.get("function",{})
                 arguments=function.get("arguments",{})
                 if isinstance(arguments,str): arguments=json.loads(arguments)
-                command=arguments.get("cmd") if isinstance(arguments,dict) else None
-                canonical=canonicalize_command(command)
-                if function.get("name")!="shell" or canonical not in ALLOWED_COMMANDS: raise ValueError("tool call is outside the exercise allowlist")
-                completed=subprocess.run(["/bin/zsh","-lc",canonical],text=True,capture_output=True,timeout=10,check=False)
-                tool_output=(completed.stdout+completed.stderr)[:20_000]
-                messages=list(body.get("messages",[]))+[message,{"role":"tool","tool_call_id":call.get("id","shell"),"name":"shell","content":tool_output}]
+                name=function.get("name"); allowed={tool["function"]["name"] for tool in tools_for_request(role,director_identity,agentic)}
+                if name not in allowed: raise ValueError("tool call is not available to this role")
+                tool_output=execute_tool(name,arguments)
+                messages=list(body.get("messages",[]))+[message,{"role":"tool","tool_call_id":call.get("id",name),"name":name,"content":tool_output}]
                 followup={**body,"messages":messages}
                 followup.pop("tools",None); followup.pop("tool_choice",None)
                 final=upstream(upstream_url,followup,model)
                 content=final.get("choices",[{}])[0].get("message",{}).get("content")
                 if not isinstance(content,str) or not content.strip(): raise ValueError("model returned no final artifact after the tool result")
+                final["governor"]={"agentic":True,"tool":name,"evidence_bytes":len(tool_output.encode())}
                 self.send_json(200,final)
             except Exception as error: self.send_json(502,{"error":str(error)[:500]})
             finally:
@@ -87,7 +108,9 @@ def make_handler(role, upstream_url, model, director_token=""):
     return Handler
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument("--role",choices=("gemma","qwen"),required=True); parser.add_argument("--model",required=True); parser.add_argument("--upstream",required=True); parser.add_argument("--port",type=int,required=True); args=parser.parse_args()
-    ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(args.role,args.upstream,args.model,os.environ.get("ARENA_DIRECTOR_TOKEN",""))).serve_forever()
+    parser=argparse.ArgumentParser(); parser.add_argument("--role",choices=("gemma","qwen"),required=True); parser.add_argument("--model",required=True); parser.add_argument("--upstream",required=True); parser.add_argument("--port",type=int,required=True); parser.add_argument("--director-token-file"); args=parser.parse_args()
+    director_token=os.environ.get("ARENA_DIRECTOR_TOKEN","")
+    if args.director_token_file and not director_token: director_token=Path(args.director_token_file).expanduser().read_text().strip()
+    ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(args.role,args.upstream,args.model,director_token)).serve_forever()
 
 if __name__=="__main__": main()
