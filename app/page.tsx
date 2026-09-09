@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 type Tab = "projects" | "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
 type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -63,6 +63,7 @@ Continue while each cycle is distinct and useful. Stop only when the target hold
 Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCORECARD, MEMORY, NEXT MUTATION, STATUS.`;
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
+const navLabel: Record<Tab, string> = { projects: "Projects", hive: "Hive", battle: "Battle", gemma: "Gemma", qwen: "Qwen", research: "Research", proof: "Proof", system: "System" };
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
   projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
   hive: { index: "02", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
@@ -245,7 +246,7 @@ export default function Home() {
                 className={tab === item ? "active" : ""}
                 onClick={() => setTab(item)}
               >
-                <span>{tabMeta[item].index}</span>{item}
+                <span>{tabMeta[item].index}</span>{navLabel[item]}
               </button>
             ),
           )}
@@ -275,6 +276,12 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="launch-rail" aria-label="Start work">
+        <button onClick={() => setTab("projects")}><span>01</span><b>New Project</b><small>Research · consensus · algorithms</small></button>
+        <button onClick={() => setTab("hive")}><span>02</span><b>Train Governors</b><small>Measured evolution in Council</small></button>
+        <button onClick={() => { setProjectMode("debate"); setTab("projects"); }}><span>03</span><b>Open Discourse</b><small>Qwen position · Gemma opposition</small></button>
+      </section>
+
       {tab === "projects" && (
         <section className="panel projects-panel">
           <div className="project-controls">
@@ -288,7 +295,7 @@ export default function Home() {
           </div>
           <div className="project-ledger">
             <div className="runhead"><b>PROJECT LEDGER</b><span>{projects.length} TOTAL</span></div>
-            {!projects.length ? <div className="empty"><div className="orb">01</div><h3>Create the first project.</h3><p>Its workflows, artifacts, receipts, findings, and proofs remain bound together in Arena / Hive.</p></div> : projects.map((project)=><article className={selectedProject===project.id?"selected":""} onClick={()=>setSelectedProject(project.id)} key={project.id}><div><span>{project.latest?.mode||"UNRUN"}</span><time>{new Date(project.created_at).toLocaleDateString()}</time></div><h3>{project.title}</h3>{project.latest ? <><p>{project.latest.objective}</p><div className="project-proof"><span>{project.latest.status}</span><span>{project.latest.steps} STEPS</span><span>CHAIN {project.latest.chain_head?.slice(0,10)||"PENDING"}</span><span>CONTENT UNVERIFIED</span></div>{project.latest.final_artifact&&<details><summary>FINAL ARTIFACT</summary><pre>{project.latest.final_artifact}</pre></details>}</> : <p>No workflow has been run.</p>}</article>)}
+            {!projects.length ? <div className="empty"><div className="orb">01</div><h3>Create the first project.</h3><p>Its workflows, artifacts, receipts, findings, and proofs remain bound together in Arena / Hive.</p></div> : projects.map((project)=><article className={selectedProject===project.id?"selected":""} onClick={()=>setSelectedProject(project.id)} key={project.id}><div><span>{project.latest?.mode||"UNRUN"}</span><time>{new Date(project.created_at).toLocaleDateString()}</time></div><h3>{project.title}</h3>{project.latest ? <><p>{project.latest.objective}</p><div className="project-proof"><span>{project.latest.status}</span><span>{project.latest.steps} STEPS</span><span>CHAIN {project.latest.chain_head?.slice(0,10)||"PENDING"}</span><span>CONTENT UNVERIFIED</span></div>{project.latest.final_artifact&&<details><summary>READ FINDING</summary><ReadableArtifact content={project.latest.final_artifact}/></details>}</> : <p>No workflow has been run.</p>}</article>)}
           </div>
         </section>
       )}
@@ -385,8 +392,8 @@ export default function Home() {
                 <div className="cyclepair" key={record.cycle}>
                   {record.director && <section className="turn director"><div className="turnmeta"><span>ROUND {record.cycle} · DIRECTOR</span><b>{record.director.authority.replaceAll("_", " ")} · {record.director.advisor.mode.replaceAll("_", " ")}</b></div><div className="director-body"><strong>{record.director.target_capability.replaceAll("_", " ")}</strong><p>{record.director.reason}</p><small>Scenario {record.director.selected_scenario + 1} · evidence {record.director.evidence_sha256.slice(0, 12)}…</small></div></section>}
                   <div className="combat-grid">
-                    <section className="turn qwen"><div className="turnmeta"><span>QWEN · ARCHITECT</span><b>{record.latency_ms.qwen ?? "—"} ms</b></div><pre>{record.artifact}</pre></section>
-                    <section className="turn gemma"><div className="turnmeta"><span>GEMMA · GOVERNOR</span><b>{record.verdict.measured_score ?? 0}/100 · {record.verification?.passed ? "VERIFIED" : "REJECTED"}</b></div><pre>{record.critique}</pre></section>
+                    <section className="turn qwen"><div className="turnmeta"><span>QWEN · ARCHITECT</span><b>{record.latency_ms.qwen ?? "—"} ms</b></div><ReadableArtifact content={record.artifact}/></section>
+                    <section className="turn gemma"><div className="turnmeta"><span>GEMMA · GOVERNOR</span><b>{record.verdict.measured_score ?? 0}/100 · {record.verification?.passed ? "VERIFIED" : "REJECTED"}</b></div><ReadableArtifact content={record.critique}/></section>
                   </div>
                 </div>
               ))}
@@ -522,4 +529,23 @@ function Stat({ label, value }: { label: string; value: number | undefined }) {
       <strong>{value ?? "—"}</strong>
     </div>
   );
+}
+
+function ReadableArtifact({ content }: { content: string }) {
+  let structured: unknown = null;
+  if (content.length <= 12_000) {
+    try { const parsed: unknown = JSON.parse(content); if (parsed && typeof parsed === "object") structured = parsed; } catch {}
+  }
+  if (!structured) return <div className="artifact-prose">{content.slice(0, 12_000).split(/\n{2,}/).slice(0, 40).map((part, index) => <p key={index}>{part}</p>)}</div>;
+  let nodes = 0;
+  const render = (value: unknown, depth: number): ReactNode => {
+    if (++nodes > 80) return <p>Additional detail omitted.</p>;
+    if (depth > 4) return <p>Nested detail omitted.</p>;
+    if (typeof value === "string") return <p>{value.slice(0, 4_000)}</p>;
+    if (typeof value === "number" || typeof value === "boolean" || value === null) return <p>{String(value)}</p>;
+    if (Array.isArray(value)) return <div className="artifact-list">{value.slice(0, 20).map((item, index) => <section key={index}>{render(item, depth + 1)}</section>)}</div>;
+    if (typeof value === "object") return <div className="artifact-fields">{Object.entries(value as Record<string, unknown>).filter(([key]) => !["__proto__", "constructor", "prototype"].includes(key)).slice(0, 30).map(([key, item]) => <section key={key}><b>{key.replaceAll("_", " ")}</b>{render(item, depth + 1)}</section>)}</div>;
+    return null;
+  };
+  return <div className="artifact-readable">{render(structured, 0)}</div>;
 }

@@ -104,6 +104,18 @@ input[type="range"] { width: 100%; margin: 5px 0 34px; accent-color: var(--signa
 .mode-switch button { padding: 8px 9px; border: 1px solid #303330; color: var(--muted); background: transparent; font: 600 8px ui-monospace,monospace; text-transform: uppercase; }
 .mode-switch button.active { color: var(--bg); border-color: var(--signal); background: var(--signal); }
 .project-state { color: var(--muted); font: 9px ui-monospace,monospace; text-transform: uppercase; }
+.launch-rail { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-width: 1px 0; margin: 0 3.2vw 28px; }
+.launch-rail button { background: transparent; color: var(--ink); border: 0; border-right: 1px solid var(--line); padding: 20px 22px; display: grid; grid-template-columns: 28px 1fr; text-align: left; cursor: pointer; transition: background .18s ease; }
+.launch-rail button:last-child { border-right: 0; }
+.launch-rail button:hover { background: var(--soft); }
+.launch-rail span { grid-row: 1 / 3; color: var(--signal); font: 600 10px/1.4 ui-monospace,monospace; }
+.launch-rail b { font-size: 17px; font-weight: 500; }
+.launch-rail small { margin-top: 5px; color: var(--muted); font: 500 9px/1.4 ui-monospace,monospace; letter-spacing: .05em; text-transform: uppercase; }
+.artifact-prose p, .artifact-readable p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.artifact-fields { display: grid; gap: 14px; }
+.artifact-fields > section { border-top: 1px solid var(--line); padding-top: 10px; }
+.artifact-fields > section > b { display: block; margin-bottom: 6px; color: var(--signal); font: 600 9px/1.4 ui-monospace,monospace; letter-spacing: .1em; text-transform: uppercase; }
+.artifact-list { display: grid; gap: 8px; }
 .project-ledger { min-width: 0; padding-left: 42px; }
 .project-ledger article { padding: 32px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .project-ledger article.selected { box-shadow: inset 2px 0 var(--signal); padding-left: 22px; }
@@ -221,6 +233,9 @@ footer { display: flex; gap: 34px; margin-top: auto; padding: 18px 32px; border-
 }
 
 @media (max-width: 560px) {
+  .launch-rail { grid-template-columns: 1fr; }
+  .launch-rail button { border-right: 0; border-bottom: 1px solid var(--line); }
+  .launch-rail button:last-child { border-bottom: 0; }
   .presence > span { display: none; }
   .hero { grid-template-columns: 1fr; }
   .hero-index { display: none; }
