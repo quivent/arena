@@ -2,7 +2,7 @@
 
 PORT ?= 3460
 
-.PHONY: start setup test build lint local local-setup
+.PHONY: start setup test build lint local local-setup runner runner-status runner-stop
 
 node_modules/.package-lock.json: package.json package-lock.json
 	npm ci
@@ -35,3 +35,12 @@ local-setup: setup .arena-local-gemma/bin/optiq .arena-local-qwen/bin/mlx_vlm.se
 
 local: local-setup
 	python3 local/launch.py
+
+runner: local-setup
+	./arena runner start
+
+runner-status:
+	./arena runner status
+
+runner-stop:
+	./arena runner stop

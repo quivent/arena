@@ -35,6 +35,22 @@ complete private stack:
 make local
 ```
 
+To keep that stack attached to the Arena CLI and supervised by launchd across
+terminal exits and crashes, install/start the persistent runner instead:
+
+```sh
+./arena runner start
+./arena runner status
+./arena runner logs
+./arena runner restart
+./arena runner stop
+```
+
+The runner admits Gemma and Qwen serially through the host-wide MLX memory
+authority, warms each model before considering it resident, and stops the whole
+stack if any child fails. A memory-policy refusal leaves the runner safely idle
+instead of entering a launchd crash loop.
+
 The first launch creates a project-local Python environment and downloads the
 models through the resumable Hugging Face cache. Defaults are:
 
@@ -99,7 +115,8 @@ only after the origin identity and service are verified.
 runs use `/api/training`, which preflights both gateways and holds an OS-level
 Council lock. This prevents browser chat traffic or a server reload from creating
 competing GPU workloads. Runner stdout/stderr is appended to
-`~/.council/training-studio/studio-runner.log`.
+`~/.arena/logs/runner.log`. The persistent runner exposes the model tunnel only
+after every local service is healthy and removes it before shutdown.
 
 Public visitors can inspect evidence but cannot spend GPU time. Set a strong
 `HIVE_STUDIO_TOKEN` in the service environment and enter it into the operator

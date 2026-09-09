@@ -4,6 +4,35 @@ set -euo pipefail
 project_dir="$(cd "$(dirname "$0")" && pwd)"
 port="${ARENA_PORT:-3460}"
 
+usage() {
+  cat <<'EOF'
+Usage:
+  arena                         Start the Arena web app in the foreground
+  arena runner <command>        Manage the persistent local model runner
+
+Runner commands:
+  install | start | stop | restart | status | logs
+EOF
+}
+
+if [[ "${1:-}" == "runner" ]]; then
+  shift
+  exec "$project_dir/local/runnerctl.sh" "${1:-status}" "${@:2}"
+fi
+
+case "${1:-}" in
+  -h|--help|help)
+    usage
+    exit 0
+    ;;
+  "") ;;
+  *)
+    echo "Unknown Arena command: $1" >&2
+    usage >&2
+    exit 64
+    ;;
+esac
+
 if [[ ! -d "$project_dir/node_modules" ]]; then
   echo "Arena dependencies are missing. Run npm ci through the workspace's resumable dependency workflow." >&2
   exit 66

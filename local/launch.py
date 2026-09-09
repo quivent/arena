@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Launch a complete Mac-native Arena stack on Apple silicon."""
-import os, platform, secrets, signal, subprocess, sys, time, urllib.request
+"""Launch and supervise a complete Mac-native Arena stack on Apple silicon."""
+import fcntl, os, platform, secrets, signal, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT=Path(__file__).parents[1]; STATE=Path.home()/".council"/"arena"; ARENA_STATE=Path.home()/".arena"; LOGS=ARENA_STATE/"logs"
@@ -9,25 +9,103 @@ GEMMA=os.environ.get("ARENA_GEMMA_MODEL","mlx-community/gemma-4-31B-it-qat-OptiQ
 QWEN_DRAFT=os.environ.get("ARENA_QWEN_DRAFT_MODEL","mlx-community/Qwen3.8-27B-MTP-4bit")
 GEMMA_DRAFT=os.environ.get("ARENA_GEMMA_DRAFT_MODEL","google/gemma-4-31B-it-qat-q4_0-unquantized-assistant")
 PORT=os.environ.get("ARENA_PORT","3460")
+RUNNER_LABEL="com.arena.local-runner"
+TUNNEL_LABEL="com.arena.model-tunnel"
+
+class AdmissionBlocked(RuntimeError):
+    """The host authority intentionally refused a model transition."""
+
+class ShutdownRequested(RuntimeError):
+    """launchd or an operator requested a graceful stack shutdown."""
+
+def request_shutdown(signum, _frame):
+    raise ShutdownRequested(signal.Signals(signum).name)
 
 def require_machine():
     if platform.system()!="Darwin" or platform.machine()!="arm64": raise SystemExit("make local requires an Apple-silicon Mac")
     memory=int(subprocess.check_output(["sysctl","-n","hw.memsize"],text=True).strip())
     if memory < 96*1024**3: raise SystemExit(f"local dual-model profile requires at least 96 GiB RAM; detected {memory/1024**3:.0f} GiB")
 
-def wait(url,process,minutes=45):
+def launchd_loaded(label):
+    service=f"gui/{os.getuid()}/{label}"
+    return subprocess.run(["launchctl","print",service],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+
+def require_runner_ownership():
+    if os.environ.get("ARENA_RUNNER") != "1" and launchd_loaded(RUNNER_LABEL):
+        raise SystemExit("the persistent Arena runner is loaded; use 'arena runner stop' before 'make local'")
+
+def set_tunnel(active):
+    plist=os.environ.get("ARENA_TUNNEL_PLIST")
+    if not plist: return
+    domain=f"gui/{os.getuid()}"; service=f"{domain}/{TUNNEL_LABEL}"
+    loaded=launchd_loaded(TUNNEL_LABEL)
+    if active and not loaded:
+        subprocess.run(["launchctl","bootstrap",domain,plist],check=True)
+    elif not active and loaded:
+        subprocess.run(["launchctl","bootout",service],check=True)
+
+def ensure_alive(processes):
+    for process in processes:
+        if process.poll() is not None:
+            if process.returncode in (73,75):
+                raise AdmissionBlocked(f"model admission blocked; inspect {LOGS}")
+            raise RuntimeError(f"service exited early with status {process.returncode}; inspect {LOGS}")
+
+def wait(url,process,minutes=45,guardians=()):
     deadline=time.monotonic()+minutes*60
     while time.monotonic()<deadline:
-        if process.poll() is not None: raise SystemExit(f"service exited early; inspect {LOGS}")
+        ensure_alive((process,*guardians))
         try:
             with urllib.request.urlopen(url,timeout=2) as response:
                 if response.status==200: return
         except Exception: time.sleep(2)
-    raise SystemExit(f"timed out waiting for {url}")
+    raise RuntimeError(f"timed out waiting for {url}")
+
+def wait_marker(path,process,minutes=45,guardians=()):
+    deadline=time.monotonic()+minutes*60
+    expected=f"wrapper_pid={process.pid}"
+    while time.monotonic()<deadline:
+        ensure_alive((process,*guardians))
+        try:
+            if expected in path.read_text(encoding="utf-8").splitlines(): return
+        except FileNotFoundError: pass
+        time.sleep(2)
+    raise RuntimeError(f"timed out waiting for {path}")
 
 def start(command,name,env=None):
     log=(LOGS/f"{name}.log").open("a",encoding="utf-8")
-    return subprocess.Popen(command,cwd=ROOT,env=env or os.environ.copy(),stdout=log,stderr=subprocess.STDOUT)
+    return subprocess.Popen(command,cwd=ROOT,env=env or os.environ.copy(),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+
+def process_group_alive(process_group):
+    try: os.killpg(process_group,0); return True
+    except ProcessLookupError: return False
+    except PermissionError: return False
+
+def stop_all(processes,term_timeout=60,kill_timeout=10):
+    process_groups=[process.pid for process in processes]
+    def survivors():
+        for process in processes: process.poll()
+        return [group for group in process_groups if process_group_alive(group)]
+    for process_group in process_groups:
+        try: os.killpg(process_group,signal.SIGTERM)
+        except ProcessLookupError: pass
+    deadline=time.monotonic()+term_timeout
+    while time.monotonic()<deadline and survivors():
+        time.sleep(0.1)
+    remaining=survivors()
+    for process_group in remaining:
+        try: os.killpg(process_group,signal.SIGKILL)
+        except ProcessLookupError: pass
+    deadline=time.monotonic()+kill_timeout
+    while time.monotonic()<deadline and survivors():
+        time.sleep(0.1)
+    remaining=survivors()
+    for process in processes:
+        if process.poll() is None:
+            try: process.wait(timeout=1)
+            except subprocess.TimeoutExpired: pass
+    if remaining:
+        raise RuntimeError(f"Arena failed to reap process groups: {remaining}")
 
 def load_or_create_secret(path):
     try: return path.read_text().strip()
@@ -37,7 +115,11 @@ def load_or_create_secret(path):
         return value
 
 def main():
-    require_machine(); STATE.mkdir(parents=True,exist_ok=True); ARENA_STATE.mkdir(parents=True,exist_ok=True); LOGS.mkdir(parents=True,exist_ok=True)
+    require_machine(); require_runner_ownership(); STATE.mkdir(parents=True,exist_ok=True); ARENA_STATE.mkdir(parents=True,exist_ok=True); LOGS.mkdir(parents=True,exist_ok=True)
+    run_dir=ARENA_STATE/"run"; run_dir.mkdir(mode=0o700,parents=True,exist_ok=True)
+    lock_path=run_dir/"runner.lock"; lock_handle=lock_path.open("a+")
+    try: fcntl.flock(lock_handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError: raise SystemExit("an Arena local runner is already active")
     state_link=ROOT/".arena-state"
     if not state_link.exists(): state_link.symlink_to(STATE,target_is_directory=True)
     control=ARENA_STATE/"control"; control.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -51,12 +133,19 @@ def main():
     qwen_server=str(ROOT/".arena-local-qwen"/"bin"/"mlx_vlm.server")
     gateway_python=sys.executable
     common=["--host","127.0.0.1","--max-tokens","2400"]
+    admitted=str(ROOT/"local"/"admitted_model.sh")
+    gemma_ready=run_dir/"gemma.ready"; qwen_ready=run_dir/"qwen.ready"
     processes=[]
+    signal.signal(signal.SIGTERM,request_shutdown)
+    signal.signal(signal.SIGHUP,request_shutdown)
     try:
-        processes.append(start([gemma_server,"serve","--model",GEMMA,"--drafter",GEMMA_DRAFT,"--max-concurrent","1","--max-tokens","2400","--chat-template-args",'{"enable_thinking":false}',"--port","8100","--host","127.0.0.1"],"gemma-model"))
-        processes.append(start([qwen_server,"--model",QWEN,"--draft-model",QWEN_DRAFT,"--port","8101",*common],"qwen-model"))
-        print("Arena local: loading Gemma and Qwen (first run downloads resumably through the Hugging Face cache)…",flush=True)
-        wait("http://127.0.0.1:8100/health",processes[0]); wait("http://127.0.0.1:8101/health",processes[1])
+        set_tunnel(False)
+        processes.append(start([admitted,"gemma","mid","http://127.0.0.1:8100/health",str(gemma_ready),GEMMA,"--",gemma_server,"serve","--model",GEMMA,"--drafter",GEMMA_DRAFT,"--max-concurrent","1","--max-tokens","2400","--chat-template-args",'{"enable_thinking":false}',"--port","8100","--host","127.0.0.1"],"gemma-model"))
+        print("Arena local: admitting and loading Gemma…",flush=True)
+        wait_marker(gemma_ready,processes[0])
+        processes.append(start([admitted,"qwen","mid","http://127.0.0.1:8101/health",str(qwen_ready),QWEN,"--",qwen_server,"--model",QWEN,"--draft-model",QWEN_DRAFT,"--port","8101",*common],"qwen-model"))
+        print("Arena local: Gemma is resident; admitting and loading Qwen…",flush=True)
+        wait_marker(qwen_ready,processes[1],guardians=(processes[0],))
         gateway_env={**os.environ,"ARENA_DIRECTOR_TOKEN":director_token,"COUNCIL_TRAINING_DIR":str(STATE)}
         processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","gemma","--model",GEMMA,"--upstream","http://127.0.0.1:8100/v1/chat/completions","--port","8000"],"gemma-gateway",gateway_env))
         processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","qwen","--model",QWEN,"--upstream","http://127.0.0.1:8101/v1/chat/completions","--port","8001"],"qwen-gateway",gateway_env))
@@ -67,15 +156,29 @@ def main():
         processes.append(start(["npm","run","dev","--","--hostname","127.0.0.1","--port",PORT],"web",env))
         processes.append(start([gateway_python,str(ROOT/"orchestrator"/"discourse_scheduler.py")],"discourse-scheduler",env))
         wait(f"http://127.0.0.1:{PORT}/api/health",processes[4],2)
-        print(f"Arena → http://127.0.0.1:{PORT}\nOperator key file → {token_path}\nLogs → {LOGS}\nPress Ctrl-C to stop all six local services.",flush=True)
-        signal.pause()
-    except KeyboardInterrupt: pass
+        set_tunnel(True)
+        print(f"Arena → http://127.0.0.1:{PORT}\nOperator key file → {token_path}\nLogs → {LOGS}\nAll six local services are supervised.",flush=True)
+        while True:
+            for process in processes:
+                if process.poll() is not None:
+                    raise RuntimeError(f"Arena child {process.pid} exited with status {process.returncode}")
+            time.sleep(2)
+    except AdmissionBlocked as error:
+        print(f"Arena runner idle: {error}",flush=True)
+        return 0
+    except ShutdownRequested:
+        signal.signal(signal.SIGTERM,signal.SIG_IGN)
+        signal.signal(signal.SIGHUP,signal.SIG_IGN)
+        return 0
+    except KeyboardInterrupt: return 0
     finally:
-        for process in reversed(processes):
-            if process.poll() is None: process.terminate()
-        for process in reversed(processes):
-            try: process.wait(timeout=10)
-            except subprocess.TimeoutExpired: process.kill()
-        dev_vars.unlink(missing_ok=True)
+        try:
+            set_tunnel(False)
+            stop_all(processes)
+        finally:
+            dev_vars.unlink(missing_ok=True)
+            gemma_ready.unlink(missing_ok=True); qwen_ready.unlink(missing_ok=True)
 
-if __name__=="__main__": main()
+    return 0
+
+if __name__=="__main__": raise SystemExit(main())
