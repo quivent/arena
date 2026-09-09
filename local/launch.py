@@ -3,7 +3,7 @@
 import os, platform, secrets, signal, subprocess, sys, time, urllib.request
 from pathlib import Path
 
-ROOT=Path(__file__).parents[1]; STATE=Path.home()/".council"/"arena"; LOGS=STATE/"logs"
+ROOT=Path(__file__).parents[1]; STATE=Path.home()/".council"/"arena"; ARENA_STATE=Path.home()/".arena"; LOGS=ARENA_STATE/"logs"
 QWEN=os.environ.get("ARENA_QWEN_MODEL","mlx-community/Qwen3.8-27B-4bit")
 GEMMA=os.environ.get("ARENA_GEMMA_MODEL","mlx-community/gemma-4-31B-it-qat-OptiQ-4bit")
 QWEN_DRAFT=os.environ.get("ARENA_QWEN_DRAFT_MODEL","mlx-community/Qwen3.8-27B-MTP-4bit")
@@ -37,14 +37,15 @@ def load_or_create_secret(path):
         return value
 
 def main():
-    require_machine(); STATE.mkdir(parents=True,exist_ok=True); LOGS.mkdir(parents=True,exist_ok=True)
+    require_machine(); STATE.mkdir(parents=True,exist_ok=True); ARENA_STATE.mkdir(parents=True,exist_ok=True); LOGS.mkdir(parents=True,exist_ok=True)
     state_link=ROOT/".arena-state"
     if not state_link.exists(): state_link.symlink_to(STATE,target_is_directory=True)
-    token_path=STATE/"operator-token"; token=load_or_create_secret(token_path)
-    director_token_path=STATE/"director-token"; director_token=load_or_create_secret(director_token_path)
+    control=ARENA_STATE/"control"; control.mkdir(mode=0o700,parents=True,exist_ok=True)
+    token_path=control/"operator-token"; token=load_or_create_secret(token_path)
+    director_token_path=control/"director-token"; director_token=load_or_create_secret(director_token_path)
     if not token or not director_token: raise SystemExit("Arena token file is empty; refusing to start")
     dev_vars=ROOT/".dev.vars"
-    dev_vars.write_text(f'HIVE_STUDIO_TOKEN="{token}"\nCOUNCIL_TRAINING_DIR="{STATE}"\nSTUDIO_DIRECT_CHAT_ENABLED="1"\n')
+    dev_vars.write_text(f'HIVE_STUDIO_TOKEN="{token}"\nARENA_DATA_DIR="{ARENA_STATE}"\nCOUNCIL_TRAINING_DIR="{STATE}"\nSTUDIO_DIRECT_CHAT_ENABLED="1"\n')
     dev_vars.chmod(0o600)
     gemma_server=str(ROOT/".arena-local-gemma"/"bin"/"optiq")
     qwen_server=str(ROOT/".arena-local-qwen"/"bin"/"mlx_vlm.server")
@@ -60,7 +61,7 @@ def main():
         gateway_env={**os.environ,"ARENA_DIRECTOR_TOKEN":director_token}
         processes.append(start([gateway_python,str(ROOT/"local"/"gateway.py"),"--role","qwen","--model",QWEN,"--upstream","http://127.0.0.1:8101/v1/chat/completions","--port","8001"],"qwen-gateway",gateway_env))
         wait("http://127.0.0.1:8000/health",processes[2],1); wait("http://127.0.0.1:8001/health",processes[3],1)
-        env={**os.environ,"ARENA_LOCAL":"1","ARENA_PROFILE":"local","STUDIO_DIRECT_CHAT_ENABLED":"1","COUNCIL_TRAINING_DIR":str(STATE),"HIVE_STUDIO_TOKEN":token,"GEMMA_GATEWAY":"http://127.0.0.1:8000/v1/chat/completions","QWEN_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_MODEL":"director","ARENA_DIRECTOR_TOKEN":director_token,"GEMMA_HEALTH_URL":"http://127.0.0.1:8000/v1/models","QWEN_HEALTH_URL":"http://127.0.0.1:8001/v1/models"}
+        env={**os.environ,"ARENA_LOCAL":"1","ARENA_PROFILE":"local","STUDIO_DIRECT_CHAT_ENABLED":"1","ARENA_DATA_DIR":str(ARENA_STATE),"COUNCIL_TRAINING_DIR":str(STATE),"HIVE_STUDIO_TOKEN":token,"GEMMA_GATEWAY":"http://127.0.0.1:8000/v1/chat/completions","QWEN_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_GATEWAY":"http://127.0.0.1:8001/v1/chat/completions","DIRECTOR_MODEL":"director","ARENA_DIRECTOR_TOKEN":director_token,"GEMMA_HEALTH_URL":"http://127.0.0.1:8000/v1/models","QWEN_HEALTH_URL":"http://127.0.0.1:8001/v1/models"}
         replica=os.environ.get("ARENA_REPLICA_DIR");
         if replica: env["ARENA_REPLICA_DIR"]=replica
         processes.append(start(["npm","run","dev","--","--hostname","127.0.0.1","--port",PORT],"web",env))

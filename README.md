@@ -45,7 +45,13 @@ models through the resumable Hugging Face cache. Defaults are:
 - Raw MLX servers: loopback ports 8100 and 8101
 - Allowlisted tool gateways: loopback ports 8000 and 8001
 - Arena web app: `http://127.0.0.1:3460`
-- Council evidence: `~/.council/arena`
+- Arena / Hive project work: `~/.arena/hive/projects`
+- Council governor training, evaluations, candidate lessons, and promoted memory: `~/.council/arena`
+
+Research, debate, consensus, algorithm specifications, and their hash-chained
+proof receipts stay together under Arena / Hive. Governor training stays in
+Council. Cross-links use stable IDs; neither tree writes through paths into the
+other.
 
 The two runtimes are deliberately isolated. Qwen uses MLX-VLM 0.6.8 for its
 native MTP head; Gemma uses MLX-OptiQ 0.5.6 for Google's matching assistant

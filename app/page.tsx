@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-type Tab = "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
+type Tab = "projects" | "hive" | "battle" | "gemma" | "qwen" | "research" | "proof" | "system";
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type Finding = { source: string; score: number; title: string; lesson: string; evidence: string };
+type ProjectRun = { run_id: string; mode: string; objective: string; status: string; steps: number; chain_head?: string; final_artifact?: string; content_verified: boolean };
+type ArenaProject = { id: string; title: string; created_at: string; latest?: ProjectRun | null };
 type DirectorDecision = { target_capability: string; reason: string; authority: string; evidence_sha256: string; verifier_version: string; selected_scenario: number; advisor: { mode: string; status: string; model?: string | null } };
 type CycleRecord = { cycle: number; scenario: string; director?: DirectorDecision | null; artifact: string; critique: string; verdict: { measured_score?: number }; verification?: { passed: boolean; missing: string[] } | null; latency_ms: { qwen?: number; gemma?: number }; memory?: { promoted: boolean; status?: string; validated_prior?: string[]; reason: string } | null; artifact_sha256?: string };
 type Summary = {
@@ -62,16 +64,17 @@ Return: HYPOTHESIS, EXERCISE, ARTIFACT, OBSERVED EVIDENCE, PEER CRITIQUE, SCOREC
 
 const rubric = ["Correctness", "Transfer", "Self-repair", "Evidence quality"];
 const tabMeta: Record<Tab, { index: string; kicker: string; title: string; accent: string; description: string }> = {
-  hive: { index: "01", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
-  battle: { index: "02", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
-  gemma: { index: "03", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
-  qwen: { index: "04", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
-  research: { index: "05", kicker: "COUNCIL RESEARCH", title: "Turn conflict into knowledge.", accent: "Findings converge—or remain contested.", description: "Review model discoveries, evidence-backed consensus, unresolved disagreements, and the lessons promoted into Council." },
-  proof: { index: "06", kicker: "TRAINING LEDGER", title: "Growth must leave a trace.", accent: "No claim outranks its proof.", description: "Inspect trajectories, robustness, training artifacts, failure density, and the provenance of every score." },
-  system: { index: "07", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
+  projects: { index: "01", kicker: "ARENA / HIVE", title: "Give inquiry a durable form.", accent: "Run research, not just prompts.", description: "Create a project, select a closed workflow, and preserve every contribution as a hash-chained Hive artifact. Governor training remains in Council." },
+  hive: { index: "02", kicker: "MISSION CONTROL", title: "Shape the next intelligence.", accent: "Launch a governed evolution run.", description: "Define the capability, constrain the experiment, and let the Director compose a measurable curriculum." },
+  battle: { index: "03", kicker: "ADVERSARIAL CHAMBER", title: "Ideas enter. Evidence survives.", accent: "Watch architecture meet critique.", description: "Every round exposes Qwen’s artifact beside Gemma’s verdict, with the Director’s mutation visible between them." },
+  gemma: { index: "04", kicker: "GOVERNOR CHANNEL", title: "Interrogate the evidence.", accent: "Gemma looks for what does not hold.", description: "A direct research surface for critique, calibration, failure analysis, and adversarial review." },
+  qwen: { index: "05", kicker: "ARCHITECT CHANNEL", title: "Construct the experiment.", accent: "Qwen turns intent into artifacts.", description: "A direct research surface for planning, synthesis, execution design, and bounded production." },
+  research: { index: "06", kicker: "COUNCIL RESEARCH", title: "Turn conflict into knowledge.", accent: "Findings converge—or remain contested.", description: "Review model discoveries, evidence-backed consensus, unresolved disagreements, and the lessons promoted into Council." },
+  proof: { index: "07", kicker: "TRAINING LEDGER", title: "Growth must leave a trace.", accent: "No claim outranks its proof.", description: "Inspect trajectories, robustness, training artifacts, failure density, and the provenance of every score." },
+  system: { index: "08", kicker: "RESEARCH INFRASTRUCTURE", title: "Know what is actually alive.", accent: "Models here. Control plane there.", description: "Observe the private inference bridge, Council durability, admission gates, and Director authority boundaries." },
 };
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("hive");
+  const [tab, setTab] = useState<Tab>("projects");
   const [mission, setMission] = useState(
     "Develop reliable autonomous tool use: plan, execute, verify, recover, and report without fabricating success.",
   );
@@ -87,6 +90,12 @@ export default function Home() {
   const [chat, setChat] = useState<Record<"gemma" | "qwen", ChatMessage[]>>({ gemma: [], qwen: [] });
   const [chatInput, setChatInput] = useState<Record<"gemma" | "qwen", string>>({ gemma: "", qwen: "" });
   const [chatBusy, setChatBusy] = useState<"gemma" | "qwen" | null>(null);
+  const [projects, setProjects] = useState<ArenaProject[]>([]);
+  const [projectTitle, setProjectTitle] = useState("");
+  const [selectedProject, setSelectedProject] = useState("");
+  const [projectMode, setProjectMode] = useState("research");
+  const [projectObjective, setProjectObjective] = useState("");
+  const [projectStatus, setProjectStatus] = useState("ready");
 
   useEffect(() => {
     let alive = true;
@@ -116,6 +125,7 @@ export default function Home() {
           }
         })
         .catch(() => {});
+      fetch("/api/projects").then((r) => r.json()).then((data) => { if (alive && Array.isArray(data.projects)) { setProjects(data.projects); setSelectedProject((current) => current || data.projects[0]?.id || ""); } }).catch(() => {});
     };
     load();
     const timer = setInterval(load, 5000);
@@ -183,6 +193,19 @@ export default function Home() {
     } finally { setChatBusy(null); }
   }
 
+  async function createProject() {
+    if (!projectTitle.trim() || !controlAvailable) return;
+    setProjectStatus("creating");
+    const response=await fetch("/api/projects",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action:"create",title:projectTitle.trim()})});
+    if(!response.ok){setProjectStatus(await response.text());return;} const project=await response.json(); setProjects((current)=>[project,...current]); setSelectedProject(project.id); setProjectTitle(""); setProjectStatus("ready");
+  }
+
+  async function runProject() {
+    if(!selectedProject||!projectObjective.trim()||!controlAvailable)return; setProjectStatus("running");
+    const response=await fetch("/api/projects",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action:"run",project_id:selectedProject,mode:projectMode,objective:projectObjective.trim()})});
+    if(!response.ok){setProjectStatus(await response.text());return;} setProjectStatus("accepted · models working");
+  }
+
   function exportRun() {
     const blob = new Blob(
       [
@@ -215,7 +238,7 @@ export default function Home() {
           <h1>Arena</h1>
         </div>
         <nav>
-          {(["hive", "battle", "gemma", "qwen", "research", "proof", "system"] as Tab[]).map(
+          {(["projects", "hive", "battle", "gemma", "qwen", "research", "proof", "system"] as Tab[]).map(
             (item) => (
               <button
                 key={item}
@@ -251,6 +274,24 @@ export default function Home() {
           </small>
         </div>
       </section>
+
+      {tab === "projects" && (
+        <section className="panel projects-panel">
+          <div className="project-controls">
+            <div><label>NEW PROJECT</label><div className="inline-create"><input value={projectTitle} onChange={(e)=>setProjectTitle(e.target.value)} placeholder="Project title"/><button onClick={createProject} disabled={!controlAvailable||!projectTitle.trim()}>CREATE</button></div></div>
+            <div><label>ACTIVE PROJECT</label><select value={selectedProject} onChange={(e)=>setSelectedProject(e.target.value)}><option value="">Select a project</option>{projects.map((project)=><option value={project.id} key={project.id}>{project.title}</option>)}</select></div>
+            <div><label>WORKFLOW</label><div className="mode-switch">{["training","debate","consensus","research","algorithm"].map((mode)=><button className={projectMode===mode?"active":""} onClick={()=>setProjectMode(mode)} key={mode}>{mode}</button>)}</div></div>
+            <div><label>OBJECTIVE</label><textarea value={projectObjective} onChange={(e)=>setProjectObjective(e.target.value)} placeholder="State the bounded question, task, or proposition…"/></div>
+            {!controlAvailable && <button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
+            <button className="primary" onClick={runProject} disabled={!controlAvailable||!selectedProject||!projectObjective.trim()}>RUN {projectMode.toUpperCase()}</button>
+            <p className="project-state">{projectStatus}</p>
+          </div>
+          <div className="project-ledger">
+            <div className="runhead"><b>PROJECT LEDGER</b><span>{projects.length} TOTAL</span></div>
+            {!projects.length ? <div className="empty"><div className="orb">01</div><h3>Create the first project.</h3><p>Its workflows, artifacts, receipts, findings, and proofs remain bound together in Arena / Hive.</p></div> : projects.map((project)=><article className={selectedProject===project.id?"selected":""} onClick={()=>setSelectedProject(project.id)} key={project.id}><div><span>{project.latest?.mode||"UNRUN"}</span><time>{new Date(project.created_at).toLocaleDateString()}</time></div><h3>{project.title}</h3>{project.latest ? <><p>{project.latest.objective}</p><div className="project-proof"><span>{project.latest.status}</span><span>{project.latest.steps} STEPS</span><span>CHAIN {project.latest.chain_head?.slice(0,10)||"PENDING"}</span><span>CONTENT UNVERIFIED</span></div>{project.latest.final_artifact&&<details><summary>FINAL ARTIFACT</summary><pre>{project.latest.final_artifact}</pre></details>}</> : <p>No workflow has been run.</p>}</article>)}
+          </div>
+        </section>
+      )}
 
       {tab === "hive" && (
         <section className="workspace">
@@ -430,8 +471,12 @@ export default function Home() {
         <section className="panel">
           <div className="system-grid">
             <div>
-              <label>STATE ROOT · {health?.council ? "READY" : "SNAPSHOT"}</label>
-              <code>~/.council/training-studio</code>
+              <label>HIVE WORKSPACE · ARENA</label>
+              <code>~/.arena/hive/projects</code>
+            </div>
+            <div>
+              <label>GOVERNOR TRAINING · {health?.council ? "COUNCIL READY" : "SNAPSHOT"}</label>
+              <code>~/.council/arena</code>
             </div>
             <div>
               <label>GEMMA GATEWAY · {health?.gemma ? "READY" : "OFFLINE"}</label>
