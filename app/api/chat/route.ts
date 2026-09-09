@@ -33,41 +33,72 @@ export async function POST(req: NextRequest) {
       : (process.env.GEMMA_GATEWAY || 'http://127.0.0.1:8000/v1/chat/completions');
   activeRequests++;
   const encoder = new TextEncoder();
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), 360_000);
+  const onAbort = () => abort.abort();
+  req.signal.addEventListener('abort', onAbort, { once: true });
+  let cancelled = false;
   const stream = new ReadableStream({
     async start(controller) {
-      const emit = (event: Record<string, unknown>) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      const emit = (event: Record<string, unknown>) => { if (!cancelled) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); };
       const started = Date.now();
       emit({ type: 'activity', stage: 'queued', label: `${lane} request accepted` });
-      const heartbeat = setInterval(() => emit({ type: 'activity', stage: 'inference', label: `${lane} is reasoning`, elapsed_ms: Date.now() - started }), 3000);
       let upstream: Response;
     try {
       upstream = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model: 'governor', messages: body.messages, temperature: lane === 'qwen' ? 0.35 : 0, max_tokens: 2400, stream: false, arena_agentic: true }),
-        signal: AbortSignal.timeout(360_000),
+        body: JSON.stringify({ model: 'governor', messages: body.messages, temperature: lane === 'qwen' ? 0.35 : 0, max_tokens: 2400, stream: true, arena_agentic: true }),
+        signal: abort.signal,
       });
       emit({ type: 'activity', stage: 'connected', label: 'model gateway connected', elapsed_ms: Date.now() - started });
-      const text = await upstream.text();
-      if (!upstream.ok) throw new Error(text.slice(0, 4_000) || `gateway returned ${upstream.status}`);
-      const data = JSON.parse(text);
-      const content = data?.choices?.[0]?.message?.content;
-      if (typeof content !== 'string' || !content.trim()) throw new Error('gateway returned no model content');
-      clearInterval(heartbeat);
-      emit({ type: 'activity', stage: 'responding', label: 'response streaming', elapsed_ms: Date.now() - started });
-      for (const part of content.match(/[\s\S]{1,48}/g) || []) {
-        emit({ type: 'delta', content: part });
-        await new Promise((resolve) => setTimeout(resolve, 8));
+      if (!upstream.ok) throw new Error(`gateway returned ${upstream.status}`);
+      if (!upstream.headers.get('content-type')?.includes('text/event-stream')) {
+        const data = await upstream.json() as { choices?: Array<{message?:{content?:string}}>; governor?:unknown };
+        const content = data?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('gateway returned no model content');
+        emit({ type: 'delta', content });
+        emit({ type: 'done', elapsed_ms: Date.now() - started, governor: data?.governor || null });
+      } else {
+        if (!upstream.body) throw new Error('gateway stream unavailable');
+        const reader = upstream.body.getReader(); const decoder = new TextDecoder();
+        let buffer = ''; let completed = false; let contentSeen = false;
+        try {
+          while (!completed) {
+            const { done, value } = await reader.read();
+            buffer += decoder.decode(value, { stream: !done });
+            // Normalize CRLF after concatenating, including a CR/LF split across reads.
+            buffer = buffer.replaceAll('\r\n', '\n');
+            let boundary: number;
+            while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+              const frame = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
+              const data = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+              if (!data) continue;
+              const event = JSON.parse(data);
+              if (event.type === 'error') throw new Error(event.message || 'gateway stream failed');
+              if (event.type === 'delta' && typeof event.content === 'string') contentSeen ||= Boolean(event.content.trim());
+              if (event.type === 'done') {
+                if (!contentSeen) throw new Error('gateway returned no model content');
+                completed = true;
+              }
+              if (['activity', 'delta', 'done'].includes(event.type)) emit({ ...event, elapsed_ms: Date.now() - started });
+              if (completed) break;
+            }
+            if (done) break;
+          }
+          if (!completed) throw new Error('gateway stream ended before completion');
+        } finally { await reader.cancel(); }
       }
-      emit({ type: 'done', elapsed_ms: Date.now() - started, governor: data?.governor || null });
     } catch (error) {
-      clearInterval(heartbeat);
       emit({ type: 'error', message: error instanceof Error ? error.message : 'gateway unavailable' });
     } finally {
+      clearTimeout(timeout);
+      req.signal.removeEventListener('abort', onAbort);
       activeRequests--;
-      controller.close();
+      if (!cancelled) controller.close();
     }
     },
+    cancel() { cancelled = true; abort.abort(); },
   });
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' } });
 }

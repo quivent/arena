@@ -1,4 +1,5 @@
 import json,os,subprocess,tempfile,threading,unittest
+import importlib.util
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 
@@ -10,6 +11,14 @@ class Handler(BaseHTTPRequestHandler):
         payload=json.dumps({"choices":[{"message":{"content":content}}]}).encode();self.send_response(200);self.send_header("content-length",str(len(payload)));self.end_headers();self.wfile.write(payload)
     def log_message(self,*_):pass
 class DiscourseRunnerTests(unittest.TestCase):
+    def test_roles_alternate_without_changing_solo(self):
+        spec=importlib.util.spec_from_file_location("discourse",RUNNER);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        for formation in ("dialectic","parallel","relay","council"):
+            for depth,count in module.DEPTH.items():
+                self.assertEqual(module.roles_for({**module.DEFAULT,"depth":depth,"formation":formation}),["qwen" if i%2==0 else "gemma" for i in range(count)])
+        for role in ("qwen","gemma"):
+            self.assertEqual(module.roles_for({**module.DEFAULT,"depth":"deep","models":role,"formation":"solo"}),[role]*5)
+        self.assertEqual(module.roles_for({**module.DEFAULT,"depth":"deep","formation":"solo"}),["qwen"]*5)
     def test_generate_then_run_is_durable_and_unverified(self):
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
         try:

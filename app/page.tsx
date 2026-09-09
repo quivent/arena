@@ -112,11 +112,12 @@ export default function Home() {
   const [discourseStatus,setDiscourseStatus]=useState("ready");
   const [selectedTopic,setSelectedTopic]=useState("");
   const [selectedCorpus,setSelectedCorpus]=useState("");
+  const [corpusSearch,setCorpusSearch]=useState("");
 
   useEffect(() => {
     const remembered=sessionStorage.getItem("arena.operator-key");
     if(!remembered){setAccessState("locked");return;}
-    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json();}).then((data)=>{if(data.authorized===true){const rememberedTab=sessionStorage.getItem("arena.active-tab-v2") as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
+    fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${remembered}`}}).then((r)=>{if(!r.ok)throw new Error();return r.json() as Promise<{authorized:boolean}>;}).then((data)=>{if(data.authorized===true){const rememberedTab=sessionStorage.getItem("arena.active-tab-v2") as Tab|null;if(rememberedTab&&rememberedTab in tabMeta)setTab(rememberedTab);setAccessKey(remembered);setAccessState("authorized");}else throw new Error();}).catch(()=>{sessionStorage.removeItem("arena.operator-key");setAccessState("locked");});
   },[]);
 
   useEffect(() => {
@@ -124,13 +125,13 @@ export default function Home() {
     let alive = true;
     const load = async (initial=false) => {
       const results=await Promise.allSettled([fetch("/api/runs")
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => (r.ok ? r.json() as Promise<Evidence> : null))
         .then((data) => {
           if (alive && data) setEvidence(data);
         })
         .catch((error) => {if(initial)throw error;}),
       fetch("/api/health")
-        .then((r) => r.json())
+        .then((r) => r.json() as Promise<Health>)
         .then((data) => {
           if (alive) setHealth(data);
         })
@@ -139,7 +140,7 @@ export default function Home() {
           if(initial)throw new Error("health unavailable");
         }),
       fetch("/api/training")
-        .then((r) => r.json())
+        .then((r) => r.json() as Promise<{running:boolean}>)
         .then((data) => {
           if (alive && data.running) {
             setRunning(true);
@@ -147,8 +148,8 @@ export default function Home() {
           }
         })
         .catch((error) => {if(initial)throw error;}),
-      fetch("/api/projects").then((r) => {if(!r.ok)throw new Error("projects unavailable");return r.json();}).then((data) => { if (alive && Array.isArray(data.projects)) { setProjects(data.projects); setSelectedProject((current) => current || data.projects[0]?.id || ""); } }).catch((error) => {if(initial)throw error;}),
-      fetch("/api/discourse").then((r)=>{if(!r.ok)throw new Error("debate unavailable");return r.json();}).then((data)=>{if(alive&&data.config&&Array.isArray(data.queue)){setDiscourseConfig(data.config);setDiscourseQueue(data.queue);setSelectedTopic((current)=>{const remembered=sessionStorage.getItem("arena.selected-topic");return current||(remembered&&data.queue.some((x:DiscourseTopic)=>x.id===remembered)?remembered:"")||data.queue.find((x:DiscourseTopic)=>x.status==="running")?.id||data.queue[0]?.id||"";});}}).catch((error)=>{if(initial)throw error;})]);
+      fetch("/api/projects").then((r) => {if(!r.ok)throw new Error("projects unavailable");return r.json() as Promise<{projects:ArenaProject[]}>;}).then((data) => { if (alive && Array.isArray(data.projects)) { setProjects(data.projects); setSelectedProject((current) => current || data.projects[0]?.id || ""); } }).catch((error) => {if(initial)throw error;}),
+      fetch("/api/discourse").then((r)=>{if(!r.ok)throw new Error("debate unavailable");return r.json() as Promise<{config:DiscourseConfig;queue:DiscourseTopic[]}>;}).then((data)=>{if(alive&&data.config&&Array.isArray(data.queue)){setDiscourseConfig(data.config);setDiscourseQueue(data.queue);setSelectedTopic((current)=>{const remembered=sessionStorage.getItem("arena.selected-topic");return current||(remembered&&data.queue.some((x:DiscourseTopic)=>x.id===remembered)?remembered:"")||data.queue.find((x:DiscourseTopic)=>x.status==="running")?.id||data.queue[0]?.id||"";});}}).catch((error)=>{if(initial)throw error;})]);
       if(initial&&alive){if(results.every((result)=>result.status==="fulfilled"))setStudioReady(true);else setTimeout(()=>{if(alive)void load(true);},1000);}
     };
     void load(true);
@@ -162,7 +163,7 @@ export default function Home() {
   useEffect(()=>{if(accessState==="authorized")sessionStorage.setItem("arena.active-tab-v2",tab);},[accessState,tab]);
   useEffect(()=>{if(selectedTopic)sessionStorage.setItem("arena.selected-topic",selectedTopic);},[selectedTopic]);
 
-  async function enterArena(event:FormEvent){event.preventDefault();if(!accessDraft)return;setAccessError(false);try{const response=await fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${accessDraft}`}});const data=await response.json();if(!response.ok||data.authorized!==true)throw new Error();sessionStorage.setItem("arena.operator-key",accessDraft);setAccessKey(accessDraft);setAccessDraft("");setAccessState("authorized");}catch{sessionStorage.removeItem("arena.operator-key");setAccessError(true);setAccessState("locked");}}
+  async function enterArena(event:FormEvent){event.preventDefault();if(!accessDraft)return;setAccessError(false);try{const response=await fetch("/api/access",{method:"POST",headers:{authorization:`Bearer ${accessDraft}`}});const data=await response.json() as {authorized:boolean};if(!response.ok||data.authorized!==true)throw new Error();sessionStorage.setItem("arena.operator-key",accessDraft);setAccessKey(accessDraft);setAccessDraft("");setAccessState("authorized");}catch{sessionStorage.removeItem("arena.operator-key");setAccessError(true);setAccessState("locked");}}
 
   const scores = evidence.latest?.scores || [];
   const controlAvailable = evidence.snapshot === false && health?.control === true && Boolean(accessKey);
@@ -173,7 +174,17 @@ export default function Home() {
     ...(evidence.feedback||[]).map((finding)=>({id:`finding:${finding.source}`,kind:"FINDING",title:finding.title,summary:finding.lesson,meta:`${finding.score}/100 · ${finding.source}`,finding})),
     ...projects.filter((project)=>project.latest?.final_artifact).map((project)=>({id:`project:${project.id}`,kind:"PROJECT",title:project.title,summary:project.latest?.objective||"Project artifact",meta:`${project.latest?.mode||"WORK"} · ${project.latest?.content_verified?"VERIFIED":"UNVERIFIED"}`,project})),
   ];
-  const selectedCorpusItem=corpusItems.find((item)=>item.id===selectedCorpus)||corpusItems[0]||null;
+  const filteredCorpus=corpusItems.filter((item)=>{
+    const text=[item.title,item.summary,"topic" in item ? [...(item.topic.turns||[]).map(turn=>turn.output),item.topic.final_artifact].join(" ") : "project" in item ? item.project.latest?.final_artifact : item.finding.evidence].join(" ");
+    return text.toLocaleLowerCase().includes(corpusSearch.trim().toLocaleLowerCase());
+  });
+  const selectedCorpusItem=filteredCorpus.find((item)=>item.id===selectedCorpus)||filteredCorpus[0]||null;
+  function exportCorpus(){
+    if(!selectedCorpusItem)return;
+    const item=selectedCorpusItem;
+    const content=[`# ${item.title}`,item.meta,item.summary,"topic" in item ? [...(item.topic.turns||[]).map(turn=>`## Turn ${turn.step} · ${turn.role}\n\n${turn.output}\n\nLatency: ${turn.latency_ms} ms\nReceipt: ${turn.chain_hash}`),`## Final turn (not independently verified)\n\n${item.topic.final_artifact||"Not available"}`].join("\n\n") : "project" in item ? item.project.latest?.final_artifact : `${item.finding.lesson}\n\nEvidence: ${item.finding.evidence}`].join("\n\n");
+    const url=URL.createObjectURL(new Blob([content],{type:"text/markdown;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download=`arena-${item.id.replace(/[^a-z0-9-]/gi,"-")}.md`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
 
   async function start() {
     if (running || !mission.trim()) return;
@@ -189,7 +200,7 @@ export default function Home() {
       if (!response.ok) throw new Error(await response.text());
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
-        const progress = await fetch("/api/training").then((r) => r.json());
+        const progress = await fetch("/api/training").then((r) => r.json() as Promise<{running:boolean;exit_code:number}>);
         if (!progress.running) {
           if (progress.exit_code !== 0) throw new Error(`runner exited ${progress.exit_code}`);
           break;
@@ -219,13 +230,14 @@ export default function Home() {
       });
       if (!response.ok) throw new Error(await response.text());
       if (!response.body) throw new Error("stream unavailable");
-      const reader=response.body.getReader(); const decoder=new TextDecoder(); let buffer=""; let answer="";
+      const reader=response.body.getReader(); const decoder=new TextDecoder(); let buffer=""; let answer=""; let completed=false;
       for (;;) {
         const {done,value}=await reader.read(); buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});
         const lines=buffer.split("\n"); buffer=done?"":lines.pop()||"";
-        for(const line of lines){if(!line.trim())continue;const event=JSON.parse(line);if(event.type==="activity")setChatActivity((current)=>({...current,[lane]:event}));else if(event.type==="delta"){answer+=event.content;setChat((current)=>({...current,[lane]:[...next,{role:"assistant",content:answer}]}));}else if(event.type==="error")throw new Error(event.message);else if(event.type==="done")setChatActivity((current)=>({...current,[lane]:{stage:"done",label:"response complete",elapsed_ms:event.elapsed_ms}}));}
+        for(const line of lines){if(!line.trim())continue;const event=JSON.parse(line);if(event.type==="activity")setChatActivity((current)=>({...current,[lane]:event}));else if(event.type==="delta"){answer+=event.content;setChat((current)=>({...current,[lane]:[...next,{role:"assistant",content:answer}]}));}else if(event.type==="error")throw new Error(event.message);else if(event.type==="done"){completed=true;setChatActivity((current)=>({...current,[lane]:{stage:"done",label:"response complete",elapsed_ms:event.elapsed_ms}}));}}
         if(done)break;
       }
+      if(!completed)throw new Error("response interrupted before completion");
       if(!answer.trim())throw new Error("model returned no response");
     } catch (error) {
       setChat((current) => ({ ...current, [lane]: [...next, { role: "assistant", content: `Request failed: ${error instanceof Error ? error.message : "unknown error"}` }] }));
@@ -237,7 +249,7 @@ export default function Home() {
     if (!projectTitle.trim() || !controlAvailable) return;
     setProjectStatus("creating");
     const response=await fetch("/api/projects",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${accessKey}`},body:JSON.stringify({action:"create",title:projectTitle.trim()})});
-    if(!response.ok){setProjectStatus(await response.text());return;} const project=await response.json(); setProjects((current)=>[project,...current]); setSelectedProject(project.id); setProjectTitle(""); setProjectStatus("ready");
+    if(!response.ok){setProjectStatus(await response.text());return;} const project=await response.json() as ArenaProject; setProjects((current)=>[project,...current]); setSelectedProject(project.id); setProjectTitle(""); setProjectStatus("ready");
   }
 
   async function runProject() {
@@ -311,12 +323,12 @@ export default function Home() {
       <section className="context-bar">
         <div><p className="eyebrow">{tabMeta[tab].kicker}</p><h2>{navLabel[tab]}</h2></div>
         <p>{tabMeta[tab].description}</p>
-        <div className="context-state"><i className={health?.gemma&&health?.qwen?"online":""}/>{running?"MODELS WORKING":health?.gemma&&health?.qwen?"MODELS READY":"MODELS OFFLINE"}</div>
+        <div className="context-state"><i className={health?.gemma&&health?.qwen?"online":""}/>{running||discourseQueue.some(topic=>topic.status==="running")?"MODELS WORKING":health?.gemma&&health?.qwen?"MODELS READY":"MODELS OFFLINE"}</div>
       </section>
 
       {tab === "discourse" && (
         <section className="panel discourse-panel">
-          <aside className="discourse-tuner">
+          <details className="debate-settings"><summary>Debate settings <span>{discourseConfig.depth} · {discourseConfig.agentic === "governed" ? "tools enabled" : "tools off"} · {discourseConfig.paused ? "cadence paused" : discourseConfig.frequency.replaceAll("_"," ")}</span></summary><aside className="discourse-tuner">
             <div className="runhead"><b>HIVE TUNING</b><span>{discourseConfig.paused?"PAUSED":"LIVE"}</span></div>
             <label>FREQUENCY</label><select value={discourseConfig.frequency} onChange={(e)=>tuneDiscourse({frequency:e.target.value})}><option value="manual">Manual</option><option value="15_minutes">Every 15 minutes</option><option value="hourly">Hourly</option><option value="six_hours">Every 6 hours</option><option value="daily">Daily</option></select>
             <label>TOPIC DEPTH</label><select value={discourseConfig.depth} onChange={(e)=>tuneDiscourse({depth:e.target.value})}><option value="brief">Brief · 2 turns</option><option value="standard">Standard · 3 turns</option><option value="deep">Deep · 5 turns</option></select>
@@ -326,14 +338,14 @@ export default function Home() {
             <label>AGENTIC MODE</label><div className="agentic-toggle"><button className={discourseConfig.agentic==="off"?"active":""} onClick={()=>tuneDiscourse({agentic:"off"})}>OFF</button><button className={discourseConfig.agentic==="governed"?"active":""} onClick={()=>tuneDiscourse({agentic:"governed"})}>GOVERNED TOOLS</button></div>
             <p className="tool-truth"><b>QWEN</b> allowlisted verification shell<br/><b>GEMMA</b> critique only · no executable tool</p>
             <button className="secondary" onClick={()=>tuneDiscourse({paused:!discourseConfig.paused})}>{discourseConfig.paused?"RESUME CADENCE":"PAUSE CADENCE"}</button>
-          </aside>
+          </aside></details>
           <div className="discourse-queue">
             <div className="queue-actions"><div><p className="eyebrow">TOPIC QUEUE</p><h3>{discourseQueue.filter(x=>x.status==="queued").length} waiting · {discourseQueue.filter(x=>x.status==="completed").length} complete</h3><small>{discourseConfig.frequency==="manual"?"Manual cadence":discourseConfig.next_due?`Next due ${new Date(discourseConfig.next_due).toLocaleString()}`:"Scheduler will establish the next cadence"}</small></div><div><button className="primary" onClick={()=>discourse("generate")} disabled={!controlAvailable||discourseConfig.paused}>GENERATE TOPICS</button><button onClick={()=>discourse("run-next")} disabled={!controlAvailable||discourseConfig.paused||!discourseQueue.some(x=>x.status==="queued")}>RUN OLDEST</button></div></div>
             {!controlAvailable&&<button className="unlock" onClick={()=>setTab("hive")}>ENTER OPERATOR KEY IN HIVE</button>}
-            <p className="project-state">{discourseStatus}</p>
+            <p className="project-state" role="status">{discourseStatus==="ready"?"Choose a topic below, then Start debate. Completed transcripts are saved in Corpus.":discourseStatus}</p>
             <div className="discourse-workbench">
               <div className="topic-list">{!discourseQueue.length?<div className="empty"><div className="orb">∞</div><h3>The queue is open.</h3><p>Generate the first set of topics.</p></div>:discourseQueue.slice().reverse().map((topic,index)=><button className={selectedTopic===topic.id?"selected":""} onClick={()=>setSelectedTopic(topic.id)} key={topic.id}><span>{String(discourseQueue.length-index).padStart(2,"0")} · {topic.track||"discourse"}</span><b>{topic.title}</b><small className={topic.status==="running"?"live":""}>{topic.status}</small></button>)}</div>
-              <article className="discourse-stage">{!selectedDiscourse?<div className="empty"><h3>Select a motion.</h3><p>Qwen and Gemma will take alternating turns here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedDiscourse.status==="running"?"LIVE · QWEN × GEMMA":"DEBATE MOTION"}</p><h3>{selectedDiscourse.title}</h3></div><b>{selectedDiscourse.status}</b></div><p className="stage-question">{selectedDiscourse.question}</p><p className="stage-why">{selectedDiscourse.why}</p>{selectedDiscourse.configuration&&<div className="topic-formation">{selectedDiscourse.configuration.models} · ALTERNATING TURNS · {selectedDiscourse.configuration.depth} · {selectedDiscourse.configuration.agentic}</div>}{selectedDiscourse.status==="queued"&&<button className="primary start-topic" onClick={()=>void discourse("run-topic")}>START DEBATE</button>}{selectedDiscourse.status==="running"&&<div className="live-action"><i/>LIVE · {selectedDiscourse.current_role?`${selectedDiscourse.current_role.toUpperCase()} IS WORKING ON TURN ${selectedDiscourse.current_step}`:`${selectedDiscourse.steps||0} TURNS COMPLETE`}</div>}<div className="stage-turns">{selectedDiscourse.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedDiscourse.final_artifact&&<details open><summary>FINAL SYNTHESIS</summary><ReadableArtifact content={selectedDiscourse.final_artifact}/></details>}{selectedDiscourse.status==="completed"&&<button className="secondary archive-link" onClick={()=>setTab("corpus")}>OPEN IN CORPUS</button>}</>}</article>
+              <article className="discourse-stage">{!selectedDiscourse?<div className="empty"><h3>Select a motion.</h3><p>Qwen and Gemma will take alternating turns here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedDiscourse.status==="running"?"LIVE · QWEN × GEMMA":"DEBATE MOTION"}</p><h3>{selectedDiscourse.title}</h3></div><b>{selectedDiscourse.status}</b></div><p className="stage-question">{selectedDiscourse.question}</p><p className="stage-why">{selectedDiscourse.why}</p>{selectedDiscourse.configuration&&<div className="topic-formation">{selectedDiscourse.configuration.models} · {selectedDiscourse.configuration.models==="both"&&selectedDiscourse.configuration.formation!=="solo"?"ALTERNATING TURNS":"SINGLE MODEL"} · {selectedDiscourse.configuration.depth} · {selectedDiscourse.configuration.agentic}</div>}{selectedDiscourse.status==="queued"&&<button className="primary start-topic" disabled={!controlAvailable||discourseConfig.paused||discourseQueue.some(topic=>topic.status==="running")} onClick={()=>void discourse("run-topic")}>START DEBATE</button>}{selectedDiscourse.status==="running"&&<div className="live-action"><i/>LIVE · {selectedDiscourse.current_role?`${selectedDiscourse.current_role.toUpperCase()} IS WORKING ON TURN ${selectedDiscourse.current_step}`:`${selectedDiscourse.steps||0} TURNS COMPLETE`}</div>}<div className="stage-turns">{selectedDiscourse.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedDiscourse.final_artifact&&<details open><summary>FINAL TURN · UNVERIFIED</summary><ReadableArtifact content={selectedDiscourse.final_artifact}/></details>}{selectedDiscourse.status==="completed"&&<button className="secondary archive-link" onClick={()=>{setCorpusSearch("");setSelectedCorpus(`debate:${selectedDiscourse.id}`);setTab("corpus");}}>OPEN IN CORPUS</button>}</>}</article>
             </div>
           </div>
         </section>
@@ -454,11 +466,11 @@ export default function Home() {
             {chat[tab].map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span>{message.role === "user" ? "YOU" : tab.toUpperCase()}</span><p>{message.content}</p></div>)}
             {chatBusy===tab&&chatActivity[tab]&&<div className="chat-activity" role="status"><i/><span>{chatActivity[tab]?.label}</span>{typeof chatActivity[tab]?.elapsed_ms==="number"&&<b>{Math.round((chatActivity[tab]?.elapsed_ms||0)/1000)}s</b>}</div>}
           </div>
-          <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); sendChat(tab); }}><textarea value={chatInput[tab]} onChange={(event) => setChatInput((current) => ({ ...current, [tab]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (controlAvailable && !chatBusy && chatInput[tab].trim()) sendChat(tab); } }} aria-keyshortcuts="Enter" placeholder={controlAvailable ? `Send a bounded inquiry to ${tab}… (Shift+Enter for a new line)` : "Enter operator key in Hive to open this channel"} disabled={!controlAvailable || chatBusy === tab}/><button type="submit" disabled={!controlAvailable || Boolean(chatBusy) || !chatInput[tab].trim()}>{chatBusy === tab ? "THINKING" : "TRANSMIT"}</button></form>
+          <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); sendChat(tab); }}><textarea value={chatInput[tab]} onChange={(event) => setChatInput((current) => ({ ...current, [tab]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (controlAvailable && !chatBusy && chatInput[tab].trim()) sendChat(tab); } }} aria-keyshortcuts="Enter" placeholder={controlAvailable ? `Send a bounded inquiry to ${tab}… (Shift+Enter for a new line)` : "Enter operator key in Hive to open this channel"} disabled={!controlAvailable || chatBusy === tab}/><button type="submit" disabled={!controlAvailable || Boolean(chatBusy) || !chatInput[tab].trim()}>{chatBusy === tab ? "WAITING" : "SEND"}</button></form>
         </section>
       )}
 
-      {tab === "corpus" && <section className="panel corpus-panel"><div className="corpus-summary"><p className="eyebrow">KNOWLEDGE INDEX</p><h3>{corpusItems.length} durable records</h3><span>{evidence.aggregate?.unique_evidence_backed_lessons||0} promoted lessons</span></div><div className="discourse-workbench"><aside className="topic-list corpus-index">{corpusItems.map((item)=><button className={selectedCorpusItem?.id===item.id?"selected":""} key={item.id} onClick={()=>setSelectedCorpus(item.id)}><span>{item.kind}</span><b>{item.title}</b><small>{item.meta}</small></button>)}</aside><article className="discourse-stage corpus-reader">{!selectedCorpusItem?<div className="empty"><div className="orb">∅</div><h3>The corpus is empty.</h3><p>Verified findings, debates, transcripts, and project artifacts will accumulate here.</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedCorpusItem.kind}</p><h3>{selectedCorpusItem.title}</h3></div><b>{selectedCorpusItem.meta}</b></div><p className="stage-question">{selectedCorpusItem.summary}</p>{"finding" in selectedCorpusItem&&<><ReadableArtifact content={selectedCorpusItem.finding.lesson}/>{selectedCorpusItem.finding.evidence&&<blockquote>{selectedCorpusItem.finding.evidence}</blockquote>}</>}{"project" in selectedCorpusItem&&selectedCorpusItem.project.latest?.final_artifact&&<ReadableArtifact content={selectedCorpusItem.project.latest.final_artifact}/>} {"topic" in selectedCorpusItem&&<><div className="archive-transcript"><p className="eyebrow">FULL TRANSCRIPT</p>{selectedCorpusItem.topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms · {turn.chain_hash?.slice(0,12)}…</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedCorpusItem.topic.final_artifact&&<div className="archive-synthesis"><p className="eyebrow">SYNTHESIS</p><ReadableArtifact content={selectedCorpusItem.topic.final_artifact}/></div>}</>}</>}</article></div></section>}
+      {tab === "corpus" && <section className="panel corpus-panel"><div className="corpus-summary"><p className="eyebrow">KNOWLEDGE INDEX</p><h3>{corpusItems.length} durable records</h3><span>{evidence.aggregate?.unique_evidence_backed_lessons||0} promoted lessons</span></div><div className="corpus-search"><label htmlFor="corpus-search">Search the corpus</label><input id="corpus-search" type="search" value={corpusSearch} onChange={event=>setCorpusSearch(event.target.value)} placeholder="Find a question, claim, or passage…"/><span>{filteredCorpus.length} of {corpusItems.length} records</span><button className="secondary" disabled={!selectedCorpusItem} onClick={exportCorpus}>Download record</button></div><div className="discourse-workbench"><aside className="topic-list corpus-index">{filteredCorpus.map((item)=><button className={selectedCorpusItem?.id===item.id?"selected":""} key={item.id} onClick={()=>setSelectedCorpus(item.id)}><span>{item.kind}</span><b>{item.title}</b><small>{item.meta}</small></button>)}</aside><article className="discourse-stage corpus-reader">{!selectedCorpusItem?<div className="empty"><div className="orb">∅</div><h3>{corpusSearch?"No matching records.":"The corpus is empty."}</h3><p>{corpusSearch?"Try a different phrase. Search includes full debate transcripts.":"Completed debates, transcripts, findings, and project artifacts will accumulate here."}</p></div>:<><div className="stage-header"><div><p className="eyebrow">{selectedCorpusItem.kind}</p><h3>{selectedCorpusItem.title}</h3></div><b>{selectedCorpusItem.meta}</b></div><p className="stage-question">{selectedCorpusItem.summary}</p>{"finding" in selectedCorpusItem&&<><ReadableArtifact content={selectedCorpusItem.finding.lesson}/>{selectedCorpusItem.finding.evidence&&<blockquote>{selectedCorpusItem.finding.evidence}</blockquote>}</>}{"project" in selectedCorpusItem&&selectedCorpusItem.project.latest?.final_artifact&&<ReadableArtifact content={selectedCorpusItem.project.latest.final_artifact}/>} {"topic" in selectedCorpusItem&&<><div className="archive-transcript"><p className="eyebrow">FULL TRANSCRIPT</p>{!selectedCorpusItem.topic.turns?.length&&<p>No turn-by-turn transcript was preserved for this record.</p>}{selectedCorpusItem.topic.turns?.map((turn)=><section className={`discourse-turn ${turn.role}`} key={turn.step}><div><b>TURN {turn.step} · {turn.role}</b><span>{turn.latency_ms} ms · {turn.chain_hash?.slice(0,12)}…</span></div><ReadableArtifact content={turn.output}/></section>)}</div>{selectedCorpusItem.topic.final_artifact&&<div className="archive-synthesis"><p className="eyebrow">FINAL TURN · UNVERIFIED</p><ReadableArtifact content={selectedCorpusItem.topic.final_artifact}/></div>}</>}</>}</article></div></section>}
 
       {tab === "proof" && (
         <section className="panel">

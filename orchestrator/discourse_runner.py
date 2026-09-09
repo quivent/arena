@@ -41,7 +41,7 @@ def parse_topics(text,limit):
 def roles_for(config):
     models=config["models"]; formation=config["formation"]
     if models in ("qwen","gemma"):return [models]*DEPTH[config["depth"]]
-    base=ROLES[formation]; count=DEPTH[config["depth"]]
+    base=ROLES[formation] if formation=="solo" else ["qwen","gemma"]; count=DEPTH[config["depth"]]
     return (base*((count+len(base)-1)//len(base)))[:count]
 def schedule(config):
     seconds=INTERVAL[config["frequency"]]
